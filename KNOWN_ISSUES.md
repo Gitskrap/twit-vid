@@ -26,3 +26,8 @@ Ces pistes ne constituent pas des promesses de livraison. Attendre GO explicite 
 ## Rapport v0.33.0 et validation v0.34.0
 
 Un rapport de cinq minutes montre 3/3 recherches réussies, sept relevés de réserve à la cible, deux lots de découvertes à 20 auteurs ou plus, mais six initialisations du fil et une recherche à environ 7,4 s. Son en recherche signalé inaccessible (en-tête superposé). Les corrections v0.34.0 doivent être testées sur Android : son dans les cinq écrans, persistance sur swipe et plein écran, retour muet après relance, absence de réinitialisation de fil lors du changement d'onglet, délais de recherche et pagination. Aucun test physique encore confirmé. Les délais des services distants restent variables.
+
+
+### CI v0.34.0
+
+Le premier run 46150153929 a échoué à l'analyse statique : le double de test _FakeTwitterClient dans hashtag_provider_test.dart ne déclarait pas le nouveau paramètre nommé interactive. Signature du double alignée sur TwitterClient, sans changement de comportement de production. Nouvelle CI à vérifier avant publication.

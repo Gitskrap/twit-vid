@@ -164,6 +164,7 @@ class _FakeTwitterClient extends TwitterClient {
     int? minFaves,
     int timeoutSeconds = 15,
     bool reportErrors = false,
+    bool interactive = false,
   }) async {
     return _responses[(query: query, sort: sort, cursor: cursor)] ??
         (throw StateError(
