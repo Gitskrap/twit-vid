@@ -402,7 +402,8 @@ class _HashtagMediaFeedScreenState
                       if (!mounted || index != _currentIndex) return;
                       final id = tweets[index].id;
                       ref.read(hashtagMediaProvider(widget.hashtag).notifier).excludeInvalidDuration(id);
-                      final remaining = ref.read(hashtagMediaProvider(widget.hashtag)).value?.tweets ?? const <Tweet>[];
+                      final remaining = (ref.read(hashtagMediaProvider(widget.hashtag)).value?.tweets ?? const <Tweet>[])
+                          .where((v) => reactions?[v.id]?.value != -1).toList();
                       setState(() => _currentIndex = remaining.isEmpty ? 0 : index.clamp(0, remaining.length - 1).toInt());
                       WidgetsBinding.instance.addPostFrameCallback((_) {
                         if (!mounted) return;

@@ -275,7 +275,9 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
           identical(_subscribedPlayer, player)) _reportFailure();
     } finally {
       if (mounted && widget.tweet.id == id &&
-          identical(_subscribedPlayer, player)) _retryInFlight = false;
+          identical(_subscribedPlayer, player)) {
+        setState(() => _retryInFlight = false);
+      }
     }
   }
 
@@ -428,12 +430,12 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
 
         _durationValidationTimer?.cancel();
         _durationValidationTimer = null;
-        final shouldPlay = widget.isVisible && settings.autoplay;
+        final shouldPlay = widget.isVisible && settings.autoplay && !_retryInFlight && !_failureReported && !_shortSkipped;
         if (instance.player.state.playing != shouldPlay) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             final nowShouldPlay =
-                widget.isVisible && ref.read(settingsProvider).autoplay;
+                widget.isVisible && ref.read(settingsProvider).autoplay && !_retryInFlight && !_failureReported && !_shortSkipped;
             if (nowShouldPlay && !instance.player.state.playing) {
               unawaited(instance.player.play());
             } else if (!nowShouldPlay && instance.player.state.playing) {

@@ -104,7 +104,9 @@ List<Tweet> diversifyAuthors(Iterable<Tweet> candidates, {
       final a = author(remaining[i]);
       final count = recent.where((v) => v == a).length;
       final adjacent = recent.isNotEmpty && recent.last == a ? 10 : 0;
-      final penalty = count * 3 + adjacent;
+      // Prefer unused authors in the next window rather than merely
+      // avoiding adjacent repeats when the candidate pool allows it.
+      final penalty = count * 5 + adjacent;
       if (penalty < bestPenalty) {
         best = i;
         bestPenalty = penalty;

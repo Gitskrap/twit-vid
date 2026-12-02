@@ -179,7 +179,8 @@ class UserMediaNotifier extends AsyncNotifier<FeedState> {
 
       state = AsyncData(latest.copyWith(
         tweets: [...latest.tweets, ...uniqueNewTweets],
-        cursorBottom: response.cursorBottom,
+        cursorBottom: response.cursorBottom == currentState.cursorBottom ? null : response.cursorBottom,
+        replaceCursor: true,
         isLoadingMore: false,
       ));
     } catch (e) {

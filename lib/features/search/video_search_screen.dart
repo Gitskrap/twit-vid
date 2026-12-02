@@ -395,18 +395,20 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
                 scrollDirection: Axis.vertical,
                 itemCount: _results.length,
                 onPageChanged: _changePage,
-                itemBuilder: (context, index) => TiktokFeedItem(
-                  key: ValueKey(_results[index].id),
-                  tweet: _results[index],
+                itemBuilder: (context, index) {
+                  final video = _results[index];
+                  return TiktokFeedItem(
+                  key: ValueKey(video.id),
+                  tweet: video,
                   isVisible: index == _index,
                   requireLongVideo: true,
-                  onInvalidDuration: () => _removeInvalidVideo(_results[index].id),
+                  onInvalidDuration: () => _removeInvalidVideo(video.id),
                   onPlaybackError: () {
-                    if (!mounted || index != _index || index >= _results.length - 1 || !_pageController.hasClients) return;
+                    if (!mounted || index != _index || index >= _results.length - 1 || !_pageController.hasClients || _results[index].id != video.id) return;
                     _pageController.nextPage(duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
                   },
                   onDislike: () {
-                    if (!mounted || index != _index) return;
+                    if (!mounted || index != _index || index >= _results.length || _results[index].id != video.id) return;
                     setState(() {
                       _results.removeAt(index);
                       if (_results.isNotEmpty && _index >= _results.length) {
@@ -428,7 +430,8 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
                     }
                     _warmupPlayers();
                   },
-                ),
+                );
+                },
               ),
             )
           else
