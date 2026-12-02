@@ -73,6 +73,8 @@ enum DiagnosticEvent {
   feedReserveEmpty,
   searchCancelled,
   searchTimeout,
+  searchQueryWords,
+  searchCandidatesRejected,
   searchPageRequested,
   searchPageFiltered,
   searchPageAdded,

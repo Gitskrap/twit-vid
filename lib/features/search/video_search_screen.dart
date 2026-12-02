@@ -53,6 +53,8 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
   bool _broadened = false;
   bool _hadSourceFailure = false;
   bool _prefetchScheduled = false;
+  int _emptyBatches = 0;
+  Timer? _prefetchRetry;
 
   @override
   void initState() {
@@ -66,6 +68,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
       PrivacyDiagnostics.instance.record(DiagnosticEvent.searchCancelled);
     }
     _searchVersion++;
+    _prefetchRetry?.cancel();
     _input.dispose();
     _focus.dispose();
     _pageController.dispose();
@@ -81,6 +84,8 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
         top: _sort == FeedSort.trending || _sort == FeedSort.popular);
     _cacheTried = false;
     _hadSourceFailure = false;
+    _emptyBatches = 0;
+    _prefetchRetry?.cancel();
     _hasMore = _lanes.isNotEmpty;
   }
 
@@ -115,6 +120,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
         return;
       }
     } else {
+      _prefetchRetry?.cancel();
       if (retry && !_pendingSources) _resetSources(text);
       setState(() { _loadingMore = true; _error = null; });
     }
@@ -123,6 +129,8 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
     final clock = Stopwatch()..start();
     final diagnostics = PrivacyDiagnostics.instance;
     diagnostics.record(more ? DiagnosticEvent.searchPageRequested : DiagnosticEvent.searchStarted);
+    if (!more) diagnostics.record(DiagnosticEvent.searchQueryWords,
+        resultCount: normalizeVideoSearch(text).split(' ').length);
     var requests = 0;
     var addedCount = 0;
     bool current() => mounted && version == _searchVersion;
@@ -135,6 +143,8 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
 
     void append(List<Tweet> videos, {bool cache = false, bool broadened = false}) {
       if (videos.isEmpty || !current()) return;
+      final wasTail = _results.isNotEmpty && _index == _results.length;
+      final tailIndex = _index;
       addedCount += videos.length;
       setState(() {
         _results = [..._results, ...videos];
@@ -145,6 +155,14 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
         unawaited(Repository.insertCachedMedia(videos).catchError((Object _) {}));
       }
       _warmupPlayers();
+      if (wasTail) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!current() || _index != tailIndex || tailIndex >= _results.length) return;
+          final video = _results[tailIndex];
+          ref.read(activeCastTweetProvider.notifier).selectFromPhone(video, _results);
+          unawaited(Repository.markMediaAsPlayed(video.id));
+        });
+      }
     }
 
     try {
@@ -186,6 +204,10 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
             diagnostics.record(DiagnosticEvent.searchCursorExhausted);
           }
           final videos = accept(response.tweets);
+          if (response.tweets.length > videos.length) {
+            diagnostics.record(DiagnosticEvent.searchCandidatesRejected,
+                resultCount: response.tweets.length - videos.length);
+          }
           diagnostics.record(videos.isEmpty
               ? DiagnosticEvent.searchPageFiltered : DiagnosticEvent.searchPageAdded,
               resultCount: videos.length);
@@ -244,12 +266,28 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
               ? DiagnosticEvent.searchFailed : DiagnosticEvent.searchEmpty),
           resultCount: addedCount, durationMs: clock.elapsedMilliseconds);
       if (!_hasMore) diagnostics.record(DiagnosticEvent.searchPaginationExhausted);
+    } catch (_) {
+      if (!current()) return;
+      _hadSourceFailure = true;
+      setState(() { _hasMore = _pendingSources; });
+      diagnostics.record(DiagnosticEvent.searchFailed, durationMs: clock.elapsedMilliseconds);
     } finally {
       if (current()) {
         setState(() { _isLoading = false; _loadingMore = false; });
-        // Avoid unbounded automatic loops after empty batches. A tail page
-        // exposes an explicit continue/retry action even on an empty search.
-        if (addedCount > 0) _schedulePrefetch();
+        if (addedCount > 0) {
+          _emptyBatches = 0;
+          _schedulePrefetch();
+        } else if (_hasMore && ++_emptyBatches <= 2 &&
+            _results.length - _index <= _reserveTarget) {
+          // Cross sparse result pages automatically, but stop after two
+          // consecutive empty batches rather than loop against an outage.
+          _prefetchRetry = Timer(const Duration(milliseconds: 350), () {
+            if (current() && !_loadingMore && !_isLoading && _hasMore &&
+                _results.length - _index <= _reserveTarget) {
+              unawaited(_runSearch(more: true));
+            }
+          });
+        }
       }
     }
   }
@@ -286,6 +324,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
         unawaited(_runSearch(more: true));
       }
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Widget _searchTail() {
@@ -305,7 +344,10 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
                 textAlign: TextAlign.center),
             const SizedBox(height: 16),
             FilledButton.icon(
-              onPressed: () => unawaited(_runSearch(more: true, retry: !_hasMore)),
+              onPressed: () {
+                _emptyBatches = 0;
+                unawaited(_runSearch(more: true, retry: !_hasMore));
+              },
               icon: const Icon(Icons.refresh),
               label: Text(_hasMore ? 'Continuer la recherche' : 'Réessayer'),
             ),
@@ -417,7 +459,8 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
                 itemCount: _results.length + 1,
                 onPageChanged: _changePage,
                 itemBuilder: (context, index) {
-                  if (index >= _results.length) return _searchTail();
+                  if (index >= _results.length) return KeyedSubtree(
+                      key: const ValueKey('search-tail'), child: _searchTail());
                   final video = _results[index];
                   return TiktokFeedItem(
                   key: ValueKey(video.id),
