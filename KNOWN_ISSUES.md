@@ -36,3 +36,8 @@ Le premier run 46150153929 a échoué à l'analyse statique : le double de test 
 ## Rapport v0.34.0 et v0.35.0 à vérifier
 
 Sur 143 secondes, trois chargements initiaux rapprochés, deux erreurs de volume à l'ouverture, un timeout et un échec après réessai vidéo ; deux recherches X vides avec service public indisponible. Réserve à la cible sur 12 relevés. Les corrections v0.35.0 doivent être validées sur Android : seuil 14,999/15/15,001 s, durée inconnue courte ou longue, cache et pagination, dernière vidéo filtrée, plein écran de chaque écran, favoris existants, son au swipe et redémarrage, recherche et stabilité du fil. La disponibilité des sources X n'est pas garantie. Les durées inconnues en Cast nécessitent encore une validation réelle sur récepteur.
+
+
+## Rapport v0.35.0 — recherche à valider en v0.36.0
+
+Rapport anonyme de cinq minutes : une initialisation du fil, 11/11 relevés de réserve à la cible, 3/3 avances après dislike ; recherche : un lot avec 1–4 résultats, une requête vide, une indisponibilité de la source publique. Pas de preuve d'une limite X de trois mots : la recherche était stricte et le cache exigeait tous les mots. La pagination pouvait s'arrêter sur un curseur absent ou une page vide. Vérifier requêtes 4–8 mots (français/anglais), recherches explicites par compte/hashtag/opérateur, pagination après une page filtrée vide, déduplication, fin de stock et reprise, durée >15 s, arrêt des requêtes lors d'une nouvelle recherche. Le service distant peut rester indisponible et le cache est fini. Le Cast et le téléphone doivent suivre le même média après chargement de la page de fin. Aucun test matériel de la v0.36.0 encore confirmé.

@@ -45,3 +45,6 @@ Ne pas incrémenter pubspec/version pour du Markdown seul. Le workflow actuel d�
 
 
 Référence de publication suivante vérifiée : v0.34.0, CI [46480945459](https://github.com/Gitskrap/twit-vid/actions/runs/46480945459), APK et SHA-256 présents. v0.35.0 en préparation ; ne la déclarer publiée qu'après vérification des deux assets.
+
+
+v0.35.0 : CI [46964815267](https://github.com/Gitskrap/twit-vid/actions/runs/46964815267) réussie, APK et SHA-256 présents. v0.36.0 en préparation ; tests de variantes, curseurs, déduplication et cache dans test/features/search/video_search_utils_test.dart (déjà dans la suite CI). Vérifier analyse, tests, build et deux assets avant de déclarer la version disponible.

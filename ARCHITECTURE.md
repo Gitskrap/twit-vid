@@ -78,3 +78,8 @@ Le contrôle audio commun est dans video_audio_provider.dart et widgets/video_au
 ## Évolution v0.35.0 (en validation)
 
 Durée minimale stricte >15 s dans le fil, la recherche (réseau et cache), les hashtags et les profils. Les durées absentes sont vérifiées par le lecteur ; les clips trop courts sont écartés sans modifier les likes. Les favoris existants ne sont pas filtrés par ce nouveau réglage. Le plein écran persistant du fil reste distinct du filtre. Recherche : repli Top/Latest dans les deux sens et recherche locale par mots ou profil. Audio : sérialisation des mises à jour de volume et exclusion des lecteurs détruits. Lecture : nouvel essai avec variante vidéo disponible, attente bornée et reprise. Fil : attendre les sources locales initiales, renforcer la diversité des auteurs. Validation CI et réelle en attente.
+
+
+## Recherche v0.36.0
+
+video_search_utils.dart : videoSearchVariants, VideoSearchLane, videoSearchPlan, VideoSearchSeen et cachedVideoSearchScore sont des fonctions/classes pures testables. video_search_screen.dart orchestre les requêtes séquentielles, annule les résultats obsolètes par génération et conserve l'ordre des résultats déjà affichés. L'index de fin devient une vidéo dès l'ajout d'un lot ; le téléphone synchronise le Cast si nécessaire. Un écran de continuation s'affiche si le stock est temporairement vide ou épuisé. Aucun terme, curseur, ID ou URL n'est exporté dans les diagnostics.

@@ -36,3 +36,8 @@ Ne jamais déposer de diagnostics utilisateur dans le dépôt public. Documenter
 ## Évolution v0.35.0
 
 Le filtre de durée réutilise videoSkippedTooShort et videoDurationUnknown dans la recherche, les hashtags et les profils. Les erreurs de volume après éviction d'un lecteur ne sont plus comptées comme des erreurs actives. Les autres catégories et le format du rapport restent stables.
+
+
+## Recherche v0.36.0
+
+searchQueryWords : nombre de mots (bucket uniquement) ; searchQueryBroadened : démarrage d'une variante ; searchPageRequested : lancement d'un lot de pagination ; searchPageAdded/searchPageFiltered : nombre de vidéos acceptées par page ; searchCandidatesRejected : nombre de candidats rejetés (durée, doublons, dislikes ou format) ; searchCursorExhausted : curseur absent/répété/cyclique pour une source ; searchPaginationExhausted : plus de sources en attente. searchFound/searchEmpty/searchFailed couvrent le résultat d'un lot initial ou paginé, ne pas les diviser uniquement par searchStarted. Aucune chaîne de recherche ni curseur dans le JSON.

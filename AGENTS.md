@@ -116,3 +116,8 @@ Additional invariants:
 - Preserve queue prefix and diversity; recommendation percentages are not hard quotas. Prefer topic relevance and fresh distinct creators without bypassing feedback and blacklist.
 - The J’aime tab is local metadata, not offline video storage; never prune liked metadata solely because it is old.
 - Diagnostics export must atomically distinguish saved events from events arriving during the write; keep journal on failed export. No absolute timestamps, identifiers or free-form errors in exported JSON.
+
+
+## Contrat de recherche v0.36.0
+
+Ne pas tronquer arbitrairement une requête à trois mots. Garder la recherche exacte prioritaire ; n'élargir que des recherches simples, sans supprimer les contraintes explicites. Le curseur appartient au triplet source/requête/tri. Une page filtrée vide n'est pas une fin tant que son curseur progresse. Dédupliquer les vidéos sur toute la session, y compris les vidéos retirées, ne jamais contourner le filtre de durée ni le dislike. Précharger et afficher un état de continuation explicite ; limiter les tentatives et respecter les indisponibilités/limites du service. Ne jamais présenter le défilement comme garanti infini. Ajouter tests et diagnostics sans termes ni identifiants.

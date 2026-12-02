@@ -2,7 +2,13 @@
 
 Source : notes des [GitHub Releases](https://github.com/Gitskrap/twit-vid/releases), vérifiées le 28/11/2026. Les dates sont les dates UTC de publication. Les descriptions anciennes sont historiques et ne constituent pas les règles actuelles. Pour les versions antérieures à 0.16.0, voir [TWITTER-VIDEO.md](TWITTER-VIDEO.md) : il n'existe pas de release correspondante dans la liste vérifiée.
 
-## Non publié — v0.35.0
+## Non publié — v0.36.0
+
+Recherche longue : requête exacte prioritaire, retrait des mots de liaison et combinaisons de 3 puis 2 termes significatifs (jusqu'à 6 variantes distinctes). Les requêtes à opérateurs explicites, phrases citées ou comptes ne sont pas élargies. Pagination indépendante par source/requête/tri ; curseur valide poursuivi même si la page ne contient que des doublons ou vidéos trop courtes. Curseurs absents/répétés/cycliques terminent uniquement leur source. Réserve de recherche : préchargement quand il reste au plus 8 vidéos et préchauffage des 3 suivantes. Les lots sont bornés à 5 requêtes réseau et 18 s avant lancement d'une nouvelle requête (chaque requête a son propre délai) ; deux relances automatiques consécutives maximum après un lot vide, puis écran de continuation/réessai. Cache : recherche sur jusqu'à 4 termes, classement par nombre de termes pertinents et seuil de correspondance de 60 % arrondi au supérieur (tous les termes si 1–2). Déduplication de session par ID, mediaKey et chemin URL sans query/fragment ; durée strictement supérieure à 15 s, durée inconnue vérifiée au lecteur, dislikes exclus. Aucun résultat arbitraire ; le défilement dépend de la disponibilité des sources. Les événements anonymes distinguent requêtes, pages, rejets et épuisement. CI et test Android en attente.
+
+## v0.35.0 — publiée (2026-12-02)
+
+CI [46964815267](https://github.com/Gitskrap/twit-vid/actions/runs/46964815267) réussie, APK ARM64 et SHA-256 présents. Le rapport réel confirme une seule initialisation du fil et une réserve à la cible ; les difficultés de recherche et de pagination demeurent.
 
 Durée minimale stricte >15 s dans le fil, la recherche (réseau et cache), les hashtags et les profils. Les durées absentes sont vérifiées par le lecteur ; les clips trop courts sont écartés sans modifier les likes. Les favoris existants ne sont pas filtrés par ce nouveau réglage. Le plein écran persistant du fil reste distinct du filtre. Recherche : repli Top/Latest dans les deux sens et recherche locale par mots ou profil. Audio : sérialisation des mises à jour de volume et exclusion des lecteurs détruits. Lecture : nouvel essai avec variante vidéo disponible, attente bornée et reprise. Fil : attendre les sources locales initiales, renforcer la diversité des auteurs. Validation CI et réelle en attente.
 
