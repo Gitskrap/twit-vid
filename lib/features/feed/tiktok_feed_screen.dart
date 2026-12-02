@@ -364,6 +364,7 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
                 return TiktokFeedItem(
                   key: ValueKey('video_${tweets[index].id}'),
                   requireLongVideo: true,
+                  persistentHomeFullscreen: true,
                   tweet: tweets[index],
                   isVisible: index == _currentIndex && isScreenActive,
                   onDislike: () {
@@ -510,6 +511,7 @@ class TiktokFeedItem extends ConsumerWidget {
   final bool isVisible;
   final bool autoFullscreen;
   final bool requireLongVideo;
+  final bool persistentHomeFullscreen;
   final VoidCallback? onInvalidDuration;
   final VoidCallback? onPlaybackError;
   final VoidCallback? onDislike;
@@ -520,6 +522,7 @@ class TiktokFeedItem extends ConsumerWidget {
     required this.isVisible,
     this.autoFullscreen = false,
     this.requireLongVideo = false,
+    this.persistentHomeFullscreen = false,
     this.onInvalidDuration,
     this.onPlaybackError,
     this.onDislike,
@@ -538,6 +541,7 @@ class TiktokFeedItem extends ConsumerWidget {
             isVisible: isVisible,
             autoFullscreen: autoFullscreen,
             requireLongVideo: requireLongVideo,
+            persistentHomeFullscreen: persistentHomeFullscreen,
             onInvalidDuration: onInvalidDuration,
             overlayBuilder: (context, onFullscreen, isFullscreen) =>
                 TweetTextOverlay(

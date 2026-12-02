@@ -31,3 +31,8 @@ Un rapport de cinq minutes montre 3/3 recherches réussies, sept relevés de ré
 ### CI v0.34.0
 
 Le premier run 46150153929 a échoué à l'analyse statique : le double de test _FakeTwitterClient dans hashtag_provider_test.dart ne déclarait pas le nouveau paramètre nommé interactive. Signature du double alignée sur TwitterClient, sans changement de comportement de production. Nouvelle CI à vérifier avant publication.
+
+
+## Rapport v0.34.0 et v0.35.0 à vérifier
+
+Sur 143 secondes, trois chargements initiaux rapprochés, deux erreurs de volume à l'ouverture, un timeout et un échec après réessai vidéo ; deux recherches X vides avec service public indisponible. Réserve à la cible sur 12 relevés. Les corrections v0.35.0 doivent être validées sur Android : seuil 14,999/15/15,001 s, durée inconnue courte ou longue, cache et pagination, dernière vidéo filtrée, plein écran de chaque écran, favoris existants, son au swipe et redémarrage, recherche et stabilité du fil. La disponibilité des sources X n'est pas garantie. Les durées inconnues en Cast nécessitent encore une validation réelle sur récepteur.

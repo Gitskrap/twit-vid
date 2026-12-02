@@ -31,3 +31,8 @@ Ne jamais déposer de diagnostics utilisateur dans le dépôt public. Documenter
 ## Évolution v0.34.0
 
 Événements fermés audioMuted, audioUnmuted, audioApplyFailed ; durées bucketées sur searchFound/searchFailed. Un changement de préférence ne garantit pas que la piste audio contient du son. Aucun identifiant ou donnée audio exportée.
+
+
+## Évolution v0.35.0
+
+Le filtre de durée réutilise videoSkippedTooShort et videoDurationUnknown dans la recherche, les hashtags et les profils. Les erreurs de volume après éviction d'un lecteur ne sont plus comptées comme des erreurs actives. Les autres catégories et le format du rapport restent stables.

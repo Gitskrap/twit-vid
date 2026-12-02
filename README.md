@@ -13,7 +13,7 @@ Ce projet est un **fork indépendant de [XFlow](https://github.com/Alchemist-Alo
 
 - **Fil plus stable (0.28.0)** : le lecteur conserve les vidéos visibles pendant les rafraîchissements, évite de reproposer les découvertes déjà regardées, déduplique les médias et recherche de nouveaux résultats sans répéter inutilement les mêmes pages.
 - **Fil « Vidéos » personnalisé** : recommandations issues des **J’aime enregistrés dans l’application**, des vidéos effectivement regardées, des comptes suivis localement et des hashtags favoris.
-- **Vidéos de plus de 15 secondes uniquement** dans le fil principal ; les durées inconnues sont vérifiées par le lecteur lorsqu'il le peut.
+- **Vidéos de plus de 15 secondes uniquement** dans le fil, les recherches, les hashtags et les profils (v0.35.0) ; durée inconnue vérifiée avant lecture locale. Les favoris déjà enregistrés restent accessibles.
 - **J’aime et Je n’aime pas privés à l’application** : aucune action de like/dislike envoyée au compte X. Un 👎 masque la vidéo et réduit les propositions similaires.
 - **Compteurs publics de X** : le nombre de J’aime affiché reste celui communiqué par X, et non celui des réactions locales.
 - **Onglet J’aime** : grille des vidéos aimées localement, accès au lecteur vertical et retrait des favoris. Les métadonnées aimées sont protégées du nettoyage du cache ; il ne s’agit pas de téléchargements hors ligne.
@@ -128,3 +128,8 @@ Les contributions et signalements de bugs sont bienvenus via les [issues GitHub]
 ### v0.34.0 — code en validation
 
 Bouton son commun près de la progression, y compris recherche, profils, hashtags, favoris et plein écran natif. Préférence partagée durant la session, muet au démarrage ; Cast conserve ses commandes distantes. Fil : observation de signatures stables des sources et de l'initialisation plutôt que de tous les réglages, rafraîchissement des abonnements sans invalidation. Recherche X : priorité aux demandes manuelles en attente, réutilisation du dernier couple méthode/opération valide, budget global pour chaque appel. Événements anonymes audio et durée de recherche. CI et validation réelle à confirmer.
+
+
+### v0.35.0 — code en validation
+
+Durée minimale stricte >15 s dans le fil, la recherche (réseau et cache), les hashtags et les profils. Les durées absentes sont vérifiées par le lecteur ; les clips trop courts sont écartés sans modifier les likes. Les favoris existants ne sont pas filtrés par ce nouveau réglage. Le plein écran persistant du fil reste distinct du filtre. Recherche : repli Top/Latest dans les deux sens et recherche locale par mots ou profil. Audio : sérialisation des mises à jour de volume et exclusion des lecteurs détruits. Lecture : nouvel essai avec variante vidéo disponible, attente bornée et reprise. Fil : attendre les sources locales initiales, renforcer la diversité des auteurs. Validation CI et réelle en attente.

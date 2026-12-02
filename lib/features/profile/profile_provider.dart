@@ -126,7 +126,7 @@ class UserMediaNotifier extends AsyncNotifier<FeedState> {
               isRefreshing: false,
             ));
           } else {
-            state = AsyncData(state.value!.copyWith(isRefreshing: false));
+            state = AsyncData(state.value!.copyWith(isRefreshing: false, cursorBottom: response.cursorBottom, replaceCursor: true));
           }
         }
       } else {

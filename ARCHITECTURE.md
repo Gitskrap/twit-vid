@@ -73,3 +73,8 @@ Lire [AGENTS.md](AGENTS.md), puis [RECOMMENDATIONS.md](RECOMMENDATIONS.md), [CAS
 ## Évolution v0.34.0 (en validation)
 
 Le contrôle audio commun est dans video_audio_provider.dart et widgets/video_audio_button.dart, placé par media_container.dart hors des en-têtes des écrans. PlayerPoolNotifier applique l'état global et le relit après ouverture asynchrone. Le fil observe les signatures stables des abonnements/hashtags, la session et l'initialisation plutôt que l'ensemble des réglages UI ; les réglages réseau sont relus au chargement. Le client X mémorise la dernière méthode/opération de recherche valide et donne priorité aux demandes manuelles en attente, dans un budget de temps borné. Les demandes déjà en cours ne sont pas interrompues.
+
+
+## Évolution v0.35.0 (en validation)
+
+Durée minimale stricte >15 s dans le fil, la recherche (réseau et cache), les hashtags et les profils. Les durées absentes sont vérifiées par le lecteur ; les clips trop courts sont écartés sans modifier les likes. Les favoris existants ne sont pas filtrés par ce nouveau réglage. Le plein écran persistant du fil reste distinct du filtre. Recherche : repli Top/Latest dans les deux sens et recherche locale par mots ou profil. Audio : sérialisation des mises à jour de volume et exclusion des lecteurs détruits. Lecture : nouvel essai avec variante vidéo disponible, attente bornée et reprise. Fil : attendre les sources locales initiales, renforcer la diversité des auteurs. Validation CI et réelle en attente.

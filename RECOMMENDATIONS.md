@@ -37,7 +37,7 @@ Vidéo et URL utilisable, durée strictement supérieure à 15 s dans le fil pri
 
 ## 4. Diversité et réserve
 
-`diversifyAuthors` minimise, parmi les candidats restants, la pénalité 3 × occurrences de l'auteur dans les six derniers emplacements + 10 si auteur identique au précédent. Normalisation des handles, maintien du préfixe, pas de quota dur si peu d'auteurs disponibles. `mixRelatedVideos` alterne par défaut abonnement/découverte (intervalle 1), puis peut compléter avec des découvertes ; le mélange réel dépend des sources et de la disponibilité. Les réglages de saturation et le boost de comptes peu vus s'appliquent également à certains chemins. Aucun ratio 40/25/25/10 n'est implémenté comme quota.
+`diversifyAuthors` minimise, parmi les candidats restants, la pénalité 5 × occurrences de l'auteur dans les six derniers emplacements + 10 si auteur identique au précédent. Normalisation des handles, maintien du préfixe, pas de quota dur si peu d'auteurs disponibles. `mixRelatedVideos` alterne par défaut abonnement/découverte (intervalle 1), puis peut compléter avec des découvertes ; le mélange réel dépend des sources et de la disponibilité. Les réglages de saturation et le boost de comptes peu vus s'appliquent également à certains chemins. Aucun ratio 40/25/25/10 n'est implémenté comme quota.
 
 Cible 30 vidéos en réserve, préchauffage courant + trois suivantes, maintenance toutes les 5 s lorsque le fil principal est actif. Charger d'abord le cache, puis le réseau, respecter coalescence et cooldown (25 s en cas de manque de résultats/échec). Ne jamais annoncer que 30 sont garanties.
 
@@ -51,3 +51,8 @@ Un bucket five_to_nineteen ne prouve pas une diversité suffisante ; les command
 ## Évolution v0.34.0
 
 Le fil n'observe plus les modifications générales des réglages UI pour reconstruire la file ; il relit les réglages au chargement et conserve les dépendances de préférences/sources pertinentes. La cible de 30 et les filtres restent inchangés. Les paramètres de récupération sont appliqués aux prochains chargements ou à une actualisation explicite.
+
+
+## Évolution v0.35.0
+
+Le filtre de durée est désormais partagé par les flux de découverte et la recherche, et contrôlé au lecteur. Les favoris déjà enregistrés sont exemptés. La pénalité de répétition récente d'un auteur passe de 3 à 5 ; les réserves et sources restent prioritaires, pas de garantie de diversité si le stock est limité.

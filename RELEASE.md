@@ -42,3 +42,6 @@ lib/features/update/app_update_service.dart : GET public https://api.github.com/
 ## Modifications documentaires
 
 Ne pas incrémenter pubspec/version pour du Markdown seul. Le workflow actuel déclenche les pushes master, donc utiliser un commit purement documentaire avec le marqueur [skip ci] pour éviter le remplacement du même APK. Ne pas utiliser ce marqueur pour une modification applicative ou de workflow. Vérifier ensuite que la dernière release n'a pas changé. Renseigner les résultats de validation et les limites dans KNOWN_ISSUES.md ; ne jamais prétendre qu'un test matériel a été exécuté sans preuve.
+
+
+Référence de publication suivante vérifiée : v0.34.0, CI [46480945459](https://github.com/Gitskrap/twit-vid/actions/runs/46480945459), APK et SHA-256 présents. v0.35.0 en préparation ; ne la déclarer publiée qu'après vérification des deux assets.

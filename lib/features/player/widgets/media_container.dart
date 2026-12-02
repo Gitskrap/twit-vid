@@ -29,6 +29,7 @@ class TiktokMediaContainer extends ConsumerStatefulWidget {
   /// Home, search, hashtag and profile enforce the 15-second minimum.
   /// Existing liked videos remain accessible.
   final bool requireLongVideo;
+  final bool persistentHomeFullscreen;
   final Widget Function(
           BuildContext context, VoidCallback? onFullscreen, bool isFullscreen)?
       overlayBuilder;
@@ -42,6 +43,7 @@ class TiktokMediaContainer extends ConsumerStatefulWidget {
     required this.isVisible,
     this.autoFullscreen = false,
     this.requireLongVideo = false,
+    this.persistentHomeFullscreen = false,
     this.overlayBuilder,
     this.onInvalidDuration,
     this.onPlaybackError,
@@ -472,7 +474,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
 
           // Determine orientation based on current player state
           Future<void> onFullscreen() async {
-            if (widget.requireLongVideo) {
+            if (widget.persistentHomeFullscreen) {
               // The feed owns fullscreen. A media_kit per-video fullscreen
               // route is destroyed on a vertical swipe.
               ref.read(persistentFullscreenProvider.notifier).toggle();

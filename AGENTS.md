@@ -88,7 +88,7 @@ Never commit `android/key.properties`, Android keystore files, or authentication
 - Preserve local user data across SQLite upgrades; add non-destructive migrations and tests for schema changes.
 - Reactions stay local; do not revive X like/unlike mutation endpoints.
 - Treat X/public APIs as unreliable. Keep fallback paths, visible error handling, cursor separation, and deduplication.
-- Keep the long-video rule scoped to the main Videos tab, except where explicitly required elsewhere.
+- Since 0.35.0, enforce strictly greater than 15 seconds in the home feed, search (network and cache), hashtags and profiles. Unknown durations must be validated by the player. Keep existing liked videos accessible; skipping invalid duration must never save a dislike or erase a favorite. Do not couple duration validation to persistent home fullscreen.
 - Ensure UI changes work during Cast sessions and when no X account is connected.
 - Do not overwrite or disable the permanent Android release signature.
 

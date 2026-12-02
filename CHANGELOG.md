@@ -2,7 +2,13 @@
 
 Source : notes des [GitHub Releases](https://github.com/Gitskrap/twit-vid/releases), vérifiées le 28/11/2026. Les dates sont les dates UTC de publication. Les descriptions anciennes sont historiques et ne constituent pas les règles actuelles. Pour les versions antérieures à 0.16.0, voir [TWITTER-VIDEO.md](TWITTER-VIDEO.md) : il n'existe pas de release correspondante dans la liste vérifiée.
 
-## Non publié — v0.34.0
+## Non publié — v0.35.0
+
+Durée minimale stricte >15 s dans le fil, la recherche (réseau et cache), les hashtags et les profils. Les durées absentes sont vérifiées par le lecteur ; les clips trop courts sont écartés sans modifier les likes. Les favoris existants ne sont pas filtrés par ce nouveau réglage. Le plein écran persistant du fil reste distinct du filtre. Recherche : repli Top/Latest dans les deux sens et recherche locale par mots ou profil. Audio : sérialisation des mises à jour de volume et exclusion des lecteurs détruits. Lecture : nouvel essai avec variante vidéo disponible, attente bornée et reprise. Fil : attendre les sources locales initiales, renforcer la diversité des auteurs. Validation CI et réelle en attente.
+
+## v0.34.0 — publiée (2026-12-02)
+
+CI [46480945459](https://github.com/Gitskrap/twit-vid/actions/runs/46480945459) réussie, APK et checksum vérifiés. Les notes ci-dessous décrivent les changements intégrés ; le diagnostic réel a identifié deux erreurs de volume à l'initialisation et deux recherches sans résultat.
 
 Bouton son commun près de la progression, y compris recherche, profils, hashtags, favoris et plein écran natif. Préférence partagée durant la session, muet au démarrage ; Cast conserve ses commandes distantes. Fil : observation de signatures stables des sources et de l'initialisation plutôt que de tous les réglages, rafraîchissement des abonnements sans invalidation. Recherche X : priorité aux demandes manuelles en attente, réutilisation du dernier couple méthode/opération valide, budget global pour chaque appel. Événements anonymes audio et durée de recherche. CI et validation réelle à confirmer.
 

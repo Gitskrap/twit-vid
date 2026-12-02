@@ -202,7 +202,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
         _usingPublicSearch = usePublic;
         _usingCachedSearch = cacheOnly;
         _cursor = cacheOnly ? null : response.cursorBottom;
-        _hasMore = response.tweets.isNotEmpty &&
+        _hasMore = !cacheOnly && response.tweets.isNotEmpty &&
             response.cursorBottom != null &&
             response.cursorBottom!.isNotEmpty &&
             response.cursorBottom != cursor;
