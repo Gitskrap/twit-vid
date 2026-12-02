@@ -217,6 +217,21 @@ class _UserMediaFeedScreenState extends ConsumerState<UserMediaFeedScreen> {
                     key: ValueKey('user_feed_${tweet.id}'),
                     tweet: tweet,
                     isVisible: index == _currentIndex,
+                    onInvalidDuration: () {
+                      if (!mounted || index != _currentIndex) return;
+                      final id = tweets[index].id;
+                      ref.read(userMediaNotifierProvider(widget.screenName).notifier).excludeInvalidDuration(id);
+                      final remaining = ref.read(userMediaNotifierProvider(widget.screenName)).value?.tweets ?? const <Tweet>[];
+                      setState(() => _currentIndex = remaining.isEmpty ? 0 : index.clamp(0, remaining.length - 1).toInt());
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) return;
+                        if (remaining.isNotEmpty && _pageController.hasClients) _pageController.jumpToPage(_currentIndex);
+                        _managePool();
+                      });
+                      if (remaining.length - _currentIndex < 4) {
+                        unawaited(ref.read(userMediaNotifierProvider(widget.screenName).notifier).fetchMore());
+                      }
+                    },
                     onPlaybackError: () {
                       if (index == _currentIndex && mounted) {
                         Future.delayed(
@@ -272,6 +287,7 @@ class UserMediaFeedItem extends StatelessWidget {
   final Tweet tweet;
   final bool isVisible;
   final bool autoFullscreen;
+  final VoidCallback? onInvalidDuration;
   final VoidCallback? onPlaybackError;
 
   const UserMediaFeedItem({
@@ -279,6 +295,7 @@ class UserMediaFeedItem extends StatelessWidget {
     required this.tweet,
     required this.isVisible,
     this.autoFullscreen = false,
+    this.onInvalidDuration,
     this.onPlaybackError,
   });
 
@@ -288,6 +305,8 @@ class UserMediaFeedItem extends StatelessWidget {
       tweet: tweet,
       isVisible: isVisible,
       autoFullscreen: autoFullscreen,
+      requireLongVideo: true,
+      onInvalidDuration: onInvalidDuration,
       overlayBuilder: (context, onFullscreen, isFullscreen) => TweetTextOverlay(
         tweet: tweet,
         onFullscreen: onFullscreen,

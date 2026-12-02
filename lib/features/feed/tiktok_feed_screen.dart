@@ -510,6 +510,7 @@ class TiktokFeedItem extends ConsumerWidget {
   final bool isVisible;
   final bool autoFullscreen;
   final bool requireLongVideo;
+  final VoidCallback? onInvalidDuration;
   final VoidCallback? onPlaybackError;
   final VoidCallback? onDislike;
 
@@ -519,6 +520,7 @@ class TiktokFeedItem extends ConsumerWidget {
     required this.isVisible,
     this.autoFullscreen = false,
     this.requireLongVideo = false,
+    this.onInvalidDuration,
     this.onPlaybackError,
     this.onDislike,
   });
@@ -536,6 +538,7 @@ class TiktokFeedItem extends ConsumerWidget {
             isVisible: isVisible,
             autoFullscreen: autoFullscreen,
             requireLongVideo: requireLongVideo,
+            onInvalidDuration: onInvalidDuration,
             overlayBuilder: (context, onFullscreen, isFullscreen) =>
                 TweetTextOverlay(
               tweet: tweet,

@@ -9,12 +9,16 @@ class PlayerInstance {
   final Player player;
   final VideoController controller;
 
+  bool disposed = false;
+  bool prepared = false;
+  Future<void> volumeTail = Future<void>.value();
   PlayerInstance(this.player, this.controller);
 
   void dispose() {
     // Media-kit documentation says VideoController might not need explicit dispose
     // if Player is disposed, but it's safer to check and follow best practices
     // especially for native resources.
+    disposed = true;
     player.dispose();
   }
 }
@@ -26,7 +30,7 @@ class PlayerPoolNotifier extends Notifier<Map<String, PlayerInstance>> {
     // even when the previous application session played with sound on.
     ref.listen(videoMutedProvider, (before, muted) {
       for (final instance in state.values) {
-        unawaited(_applyVolume(instance.player, muted));
+        if (instance.prepared && !instance.disposed) unawaited(_applyVolume(instance));
       }
     });
     ref.onDispose(() {
@@ -48,28 +52,35 @@ class PlayerPoolNotifier extends Notifier<Map<String, PlayerInstance>> {
       ),
     );
     // Must mute before opening media: no audible first frame at app launch.
-    final muted = ref.read(videoMutedProvider);
-    unawaited(_prepare(player, url, muted));
-
-    state = {...state, id: PlayerInstance(player, controller)};
+    final instance = PlayerInstance(player, controller);
+    state = {...state, id: instance};
+    unawaited(_prepare(instance, url));
   }
 
-  Future<void> _applyVolume(Player player, bool muted) async {
-    try {
-      await player.setVolume(muted ? 0 : 100);
-    } catch (_) {
-      PrivacyDiagnostics.instance.record(DiagnosticEvent.audioApplyFailed);
-    }
+  Future<void> _applyVolume(PlayerInstance instance) {
+    instance.volumeTail = instance.volumeTail.then((_) async {
+      if (instance.disposed || !ref.mounted) return;
+      try {
+        await instance.player.setVolume(ref.read(videoMutedProvider) ? 0 : 100);
+      } catch (_) {
+        if (!instance.disposed && ref.mounted) {
+          PrivacyDiagnostics.instance.record(DiagnosticEvent.audioApplyFailed);
+        }
+      }
+    });
+    return instance.volumeTail;
   }
 
-  Future<void> _prepare(Player player, String url, bool muted) async {
+  Future<void> _prepare(PlayerInstance instance, String url) async {
     try {
-      await player.setVolume(muted ? 0 : 100);
-      await player.open(Media(url), play: false);
-      if (ref.mounted) await _applyVolume(player, ref.read(videoMutedProvider));
+      await _applyVolume(instance);
+      if (instance.disposed || !ref.mounted) return;
+      await instance.player.open(Media(url), play: false);
+      if (instance.disposed || !ref.mounted) return;
+      instance.prepared = true;
+      await _applyVolume(instance);
     } catch (_) {
-      // The visible player has its own timeout/retry. A disposed or failed
-      // speculative player must never throw an unhandled async exception.
+      // The visible player has its own timeout/retry.
     }
   }
 

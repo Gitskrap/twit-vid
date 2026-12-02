@@ -48,6 +48,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
   bool _usingPublicSearch = false;
   bool _usingCachedSearch = false;
   bool _poolScheduled = false;
+  final _invalidDurationIds = <String>{};
 
   @override
   void initState() {
@@ -98,6 +99,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
         PrivacyDiagnostics.instance.record(DiagnosticEvent.searchCancelled);
       }
       _searchVersion++;
+      _invalidDurationIds.clear();
       _focus.unfocus();
       ref.read(videoUiHiddenProvider.notifier).show();
       if (_pageController.hasClients) _pageController.jumpToPage(0);
@@ -158,13 +160,14 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
           ).timeout(const Duration(seconds: 11));
           if (!more && videoSearchResults(response.tweets).isEmpty) {
             PrivacyDiagnostics.instance.record(DiagnosticEvent.searchNativeEmpty);
-            if (_sort != FeedSort.latest) {
+            final alternateSort = _sort == FeedSort.latest ? FeedSort.trending : FeedSort.latest;
+            {
               response = await client.fetchTrendingMedia(
-                query: text, sort: FeedSort.latest, filters: const {MediaFilter.video},
+                query: text, sort: alternateSort, filters: const {MediaFilter.video},
                 count: 30, timeoutSeconds: 7, reportErrors: true, interactive: true,
               ).timeout(const Duration(seconds: 8));
-              if (response.tweets.isNotEmpty && mounted && _searchVersion == requestVersion) {
-                setState(() => _sort = FeedSort.latest);
+              if (videoSearchResults(response.tweets).isNotEmpty && mounted && _searchVersion == requestVersion) {
+                setState(() => _sort = alternateSort);
               }
             }
           }
@@ -185,12 +188,10 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
 
       final reactions = ref.read(localVideoReactionsProvider).value;
       var videos = videoSearchResults(response.tweets)
-          .where((tweet) => reactions?[tweet.id]?.value != -1).toList();
+          .where((tweet) => reactions?[tweet.id]?.value != -1 && !_invalidDurationIds.contains(tweet.id)).toList();
       bool cacheOnly = false;
       if (!more && videos.isEmpty) {
-        videos = (await Repository.getHashtagCachedMedia(text, 50,
-          filters: const {MediaFilter.video}))
-          .where((tweet) => reactions?[tweet.id]?.value != -1).toList();
+        videos = await _cachedSearch(text);
         cacheOnly = videos.isNotEmpty;
       }
       if (!mounted || _searchVersion != requestVersion) return;
@@ -234,12 +235,8 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
       }
       if (!more) {
         try {
-          final local = await Repository.getHashtagCachedMedia(
-              text, 50, filters: const {MediaFilter.video});
+          final accepted = await _cachedSearch(text);
           if (!mounted || _searchVersion != requestVersion) return;
-          final reactions = ref.read(localVideoReactionsProvider).value;
-          final accepted = local.where((tweet) =>
-              reactions?[tweet.id]?.value != -1).toList();
           if (accepted.isNotEmpty) {
             setState(() {
               _results = accepted;
@@ -275,6 +272,41 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
         });
       }
     }
+  }
+
+  Future<List<Tweet>> _cachedSearch(String text) async {
+    final handle = RegExp(r'^@([A-Za-z0-9_]{1,15})$').firstMatch(text)?.group(1);
+    final words = text.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final List<Tweet> raw;
+    if (handle != null) {
+      raw = await Repository.getUserCachedMedia(handle, 100);
+    } else {
+      final anchor = (List<String>.of(words)..sort((a, b) => b.length.compareTo(a.length))).first;
+      raw = await Repository.getHashtagCachedMedia(anchor, 200,
+          filters: const {MediaFilter.video});
+    }
+    if (!mounted) return [];
+    final reactions = ref.read(localVideoReactionsProvider).value;
+    return videoSearchResults(raw).where((v) =>
+        (handle != null || words.every((word) => v.text.toLowerCase().contains(word))) &&
+        reactions?[v.id]?.value != -1 && !_invalidDurationIds.contains(v.id)).take(50).toList();
+  }
+
+  void _removeInvalidVideo(String id) {
+    if (!mounted) return;
+    final index = _results.indexWhere((v) => v.id == id);
+    if (index < 0 || index != _index) return;
+    _invalidDurationIds.add(id);
+    setState(() {
+      _results.removeAt(index);
+      _index = _results.isEmpty ? 0 : index.clamp(0, _results.length - 1).toInt();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_results.isNotEmpty && _pageController.hasClients) _pageController.jumpToPage(_index);
+      _warmupPlayers();
+      if (_hasMore && _results.length - _index < 4) unawaited(_runSearch(more: true));
+    });
   }
 
   void _changePage(int next) {
@@ -367,6 +399,12 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
                   key: ValueKey(_results[index].id),
                   tweet: _results[index],
                   isVisible: index == _index,
+                  requireLongVideo: true,
+                  onInvalidDuration: () => _removeInvalidVideo(_results[index].id),
+                  onPlaybackError: () {
+                    if (!mounted || index != _index || index >= _results.length - 1 || !_pageController.hasClients) return;
+                    _pageController.nextPage(duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+                  },
                   onDislike: () {
                     if (!mounted || index != _index) return;
                     setState(() {

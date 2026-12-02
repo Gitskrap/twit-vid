@@ -26,11 +26,13 @@ class TiktokMediaContainer extends ConsumerStatefulWidget {
   final Tweet tweet;
   final bool isVisible;
   final bool autoFullscreen;
-  /// Only the home Videos tab enforces the 15-second minimum.
+  /// Home, search, hashtag and profile enforce the 15-second minimum.
+  /// Existing liked videos remain accessible.
   final bool requireLongVideo;
   final Widget Function(
           BuildContext context, VoidCallback? onFullscreen, bool isFullscreen)?
       overlayBuilder;
+  final VoidCallback? onInvalidDuration;
   final VoidCallback? onPlaybackError;
   final VoidCallback? onDislike;
 
@@ -41,6 +43,7 @@ class TiktokMediaContainer extends ConsumerStatefulWidget {
     this.autoFullscreen = false,
     this.requireLongVideo = false,
     this.overlayBuilder,
+    this.onInvalidDuration,
     this.onPlaybackError,
     this.onDislike,
   });
@@ -89,7 +92,8 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
       if (!mounted || !widget.isVisible || _playbackStarted ||
           !identical(_subscribedPlayer, player) || !ref.read(settingsProvider).autoplay) return;
       PrivacyDiagnostics.instance.record(DiagnosticEvent.videoStartupTimeout);
-      _reportFailure();
+      if (_retryInFlight) return;
+      unawaited(_handleError(null));
     });
   }
 
@@ -107,7 +111,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
     _startupTimer?.cancel();
     PrivacyDiagnostics.instance.record(DiagnosticEvent.videoSkippedTooShort);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && widget.isVisible) widget.onPlaybackError?.call();
+      if (mounted && widget.isVisible) (widget.onInvalidDuration ?? widget.onPlaybackError)?.call();
     });
   }
 
@@ -249,8 +253,23 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
     _retryCount++;
     PrivacyDiagnostics.instance.record(DiagnosticEvent.videoPlaybackRetry);
     try {
-      await player.open(Media(widget.tweet.mediaUrls.first),
-          play: widget.isVisible && settings.autoplay);
+      final urls = widget.tweet.mediaUrls;
+      if (urls.isEmpty) { _reportFailure(); return; }
+      // Retry with another available bitrate/URL if possible, otherwise reopen.
+      await player.open(Media(urls[_retryCount % urls.length]), play: false)
+          .timeout(const Duration(seconds: 6));
+      if (mounted && widget.isVisible && widget.tweet.id == id && identical(_subscribedPlayer, player)) {
+        final duration = player.state.duration.inMilliseconds;
+        if (widget.requireLongVideo && duration > 0 && duration <= 15000) {
+          _skipShortOrUnknownVideo();
+          return;
+        }
+        _startupClock = null;
+        if (settings.autoplay && (!widget.requireLongVideo || duration > 15000 || (widget.tweet.durationMs ?? 0) > 15000)) {
+          await player.play();
+        }
+        _armStartup(player);
+      }
     } catch (_) {
       if (mounted && widget.tweet.id == id &&
           identical(_subscribedPlayer, player)) _reportFailure();
@@ -376,6 +395,10 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
         final actualMs = (durationSnapshot.data ?? Duration.zero).inMilliseconds;
         if (actualMs > 0) _resolvedDurationMs = actualMs;
         final durationMs = actualMs > 0 ? actualMs : widget.tweet.durationMs;
+        if (actualMs > 0 && widget.tweet.durationMs != actualMs && _persistedDurationMs != actualMs) {
+          _persistedDurationMs = actualMs;
+          unawaited(Repository.saveResolvedVideoDuration(widget.tweet.id, actualMs));
+        }
         final isValidatedLong = !widget.requireLongVideo ||
             (durationMs != null && durationMs > 15000);
 
@@ -405,12 +428,6 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
 
         _durationValidationTimer?.cancel();
         _durationValidationTimer = null;
-        if (actualMs > 0 && widget.tweet.durationMs != actualMs &&
-            _persistedDurationMs != actualMs) {
-          _persistedDurationMs = actualMs;
-          unawaited(Repository.saveResolvedVideoDuration(
-              widget.tweet.id, actualMs));
-        }
         final shouldPlay = widget.isVisible && settings.autoplay;
         if (instance.player.state.playing != shouldPlay) {
           WidgetsBinding.instance.addPostFrameCallback((_) {

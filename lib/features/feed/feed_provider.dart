@@ -437,6 +437,8 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
     return processed;
   }
 
+  bool _initialSourcesReady = false;
+
   @override
   FutureOr<FeedState> build() async {
     ref.keepAlive(); // Keep the video queue when visiting another tab.
@@ -444,6 +446,18 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
     final settings = ref.read(settingsProvider);
     if (!initialized) {
       return FeedState(tweets: [], isRefreshing: true);
+    }
+    // Wait for the first local snapshots before constructing the queue.
+    // Once ready, observe only stable signatures, not loading transitions.
+    if (!_initialSourcesReady) {
+      final subscriptions = ref.watch(subscriptionListProvider.select((s) => !s.isLoading));
+      final hashtags = ref.watch(hashtagListProvider.select((v) => v.hasValue || v.hasError));
+      final blacklist = ref.watch(hashtagBlacklistProvider.select((v) => v.hasValue || v.hasError));
+      final reactions = ref.watch(localVideoReactionsProvider.select((v) => v.hasValue || v.hasError));
+      if (!subscriptions || !hashtags || !blacklist || !reactions) {
+        return FeedState(tweets: [], isRefreshing: true);
+      }
+      _initialSourcesReady = true;
     }
     // Do not rebuild the entire asynchronous feed when tapping like/dislike:
     // it previously displayed a loading spinner and interrupted playback.

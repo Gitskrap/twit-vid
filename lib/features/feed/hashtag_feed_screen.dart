@@ -398,6 +398,21 @@ class _HashtagMediaFeedScreenState
                         });
                       }
                     },
+                    onInvalidDuration: () {
+                      if (!mounted || index != _currentIndex) return;
+                      final id = tweets[index].id;
+                      ref.read(hashtagMediaProvider(widget.hashtag).notifier).excludeInvalidDuration(id);
+                      final remaining = ref.read(hashtagMediaProvider(widget.hashtag)).value?.tweets ?? const <Tweet>[];
+                      setState(() => _currentIndex = remaining.isEmpty ? 0 : index.clamp(0, remaining.length - 1).toInt());
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) return;
+                        if (remaining.isNotEmpty && _pageController.hasClients) _pageController.jumpToPage(_currentIndex);
+                        _managePool();
+                      });
+                      if (remaining.length - _currentIndex < 4) {
+                        unawaited(ref.read(hashtagMediaProvider(widget.hashtag).notifier).fetchMore());
+                      }
+                    },
                     onPlaybackError: () {
                       if (index == _currentIndex && mounted) {
                         Future.delayed(
@@ -453,6 +468,7 @@ class HashtagFeedItem extends StatelessWidget {
   final Tweet tweet;
   final bool isVisible;
   final bool autoFullscreen;
+  final VoidCallback? onInvalidDuration;
   final VoidCallback? onPlaybackError;
   final VoidCallback? onDislike;
 
@@ -461,6 +477,7 @@ class HashtagFeedItem extends StatelessWidget {
     required this.tweet,
     required this.isVisible,
     this.autoFullscreen = false,
+    this.onInvalidDuration,
     this.onPlaybackError,
     this.onDislike,
   });
@@ -471,6 +488,8 @@ class HashtagFeedItem extends StatelessWidget {
       tweet: tweet,
       isVisible: isVisible,
       autoFullscreen: autoFullscreen,
+      requireLongVideo: true,
+      onInvalidDuration: onInvalidDuration,
       overlayBuilder: (context, onFullscreen, isFullscreen) => TweetTextOverlay(
         tweet: tweet,
         onFullscreen: onFullscreen,

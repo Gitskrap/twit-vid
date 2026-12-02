@@ -45,6 +45,15 @@ final userProfileProvider =
 class UserMediaNotifier extends AsyncNotifier<FeedState> {
   UserMediaNotifier(this.arg);
   final String arg;
+  final _invalidDurationIds = <String>{};
+
+  void excludeInvalidDuration(String id) {
+    _invalidDurationIds.add(id);
+    final current = state.value;
+    if (current != null) {
+      state = AsyncData(current.copyWith(tweets: current.tweets.where((v) => v.id != id).toList()));
+    }
+  }
 
   @override
   FutureOr<FeedState> build() async {
@@ -62,7 +71,7 @@ class UserMediaNotifier extends AsyncNotifier<FeedState> {
     unawaited(_fetchFreshData(screenName, client, settings));
 
     return FeedState(
-      tweets: cached.map((t) => t.copyWith(source: 'Cache')).toList(),
+      tweets: cached.where((t) => !_invalidDurationIds.contains(t.id)).map((t) => t.copyWith(source: 'Cache')).toList(),
       isRefreshing: true,
     );
   }
@@ -104,7 +113,7 @@ class UserMediaNotifier extends AsyncNotifier<FeedState> {
           final currentTweets = state.value!.tweets;
           final existingIds = currentTweets.map((t) => t.id).toSet();
           final uniqueFresh =
-              freshTweets.where((t) => !existingIds.contains(t.id)).toList();
+              freshTweets.where((t) => !existingIds.contains(t.id) && !_invalidDurationIds.contains(t.id)).toList();
 
           if (uniqueFresh.isNotEmpty) {
             final merged = [...currentTweets, ...uniqueFresh];
@@ -141,7 +150,7 @@ class UserMediaNotifier extends AsyncNotifier<FeedState> {
     final currentState = state.value;
     final screenName = arg.startsWith('@') ? arg.substring(1) : arg;
 
-    if (currentState == null || currentState.isLoadingMore) {
+    if (currentState == null || currentState.isLoadingMore || currentState.cursorBottom == null || currentState.cursorBottom!.isEmpty) {
       return;
     }
 
@@ -162,12 +171,14 @@ class UserMediaNotifier extends AsyncNotifier<FeedState> {
         await Repository.insertCachedMedia(newTweets);
       }
 
-      final seenIds = currentState.tweets.map((t) => t.id).toSet();
+      if (!ref.mounted) return;
+      final latest = state.value ?? currentState;
+      final seenIds = latest.tweets.map((t) => t.id).toSet();
       final uniqueNewTweets =
-          newTweets.where((t) => !seenIds.contains(t.id)).toList();
+          newTweets.where((t) => !seenIds.contains(t.id) && !_invalidDurationIds.contains(t.id)).toList();
 
-      state = AsyncData(currentState.copyWith(
-        tweets: [...currentState.tweets, ...uniqueNewTweets],
+      state = AsyncData(latest.copyWith(
+        tweets: [...latest.tweets, ...uniqueNewTweets],
         cursorBottom: response.cursorBottom,
         isLoadingMore: false,
       ));

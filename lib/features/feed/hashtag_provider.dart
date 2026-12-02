@@ -44,6 +44,15 @@ String normalizeHashtagQuery(String hashtag) {
 class HashtagMediaNotifier extends AsyncNotifier<FeedState> {
   HashtagMediaNotifier(this.arg);
   final String arg;
+  final _invalidDurationIds = <String>{};
+
+  void excludeInvalidDuration(String id) {
+    _invalidDurationIds.add(id);
+    final current = state.value;
+    if (current != null) {
+      state = AsyncData(current.copyWith(tweets: current.tweets.where((v) => v.id != id).toList()));
+    }
+  }
   String? _activeQuery;
   bool _usingPublic = false;
   String? _lastSourceError;
@@ -107,7 +116,7 @@ class HashtagMediaNotifier extends AsyncNotifier<FeedState> {
       hashtag: hashtag, count: settings.timelineBatchSize,
     );
     if (!ref.mounted) return FeedState(tweets: []);
-    var tweets = response.tweets;
+    var tweets = FeedState(tweets: response.tweets).tweets.where((t) => !_invalidDurationIds.contains(t.id)).toList();
     if (tweets.isEmpty) {
       tweets = await Repository.getHashtagCachedMedia(
           hashtag, settings.timelineBatchSize * 3,
@@ -115,6 +124,7 @@ class HashtagMediaNotifier extends AsyncNotifier<FeedState> {
     } else {
       unawaited(Repository.insertCachedMedia(tweets));
     }
+    tweets = FeedState(tweets: tweets).tweets.where((t) => !_invalidDurationIds.contains(t.id)).toList();
     // If X and public search are unavailable, the local cache remains
     // searchable. An empty cache gives an explicit error, not a broken page.
     if (tweets.isEmpty && _lastSourceError != null) {
@@ -152,11 +162,12 @@ class HashtagMediaNotifier extends AsyncNotifier<FeedState> {
         more: true,
       );
       if (!ref.mounted) return;
-      final seen = current.tweets.map((t) => t.id).toSet();
-      final added = response.tweets.where((t) => seen.add(t.id)).toList();
+      final latest = state.value ?? current;
+      final seen = latest.tweets.map((t) => t.id).toSet();
+      final added = FeedState(tweets: response.tweets).tweets.where((t) => seen.add(t.id) && !_invalidDurationIds.contains(t.id)).toList();
       if (added.isNotEmpty) unawaited(Repository.insertCachedMedia(added));
-      state = AsyncData(current.copyWith(
-        tweets: [...current.tweets, ...added],
+      state = AsyncData(latest.copyWith(
+        tweets: [...latest.tweets, ...added],
         // Never repeatedly re-fetch an exhausted cursor.
         cursorBottom: response.cursorBottom == current.cursorBottom
             ? '' : (response.cursorBottom ?? ''),
