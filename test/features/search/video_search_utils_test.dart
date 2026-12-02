@@ -3,6 +3,45 @@ import 'package:xflow/core/models/tweet.dart';
 import 'package:xflow/features/search/video_search_utils.dart';
 
 void main() {
+  test('long queries are exact first and broaden only to relevant words', () {
+    final variants = videoSearchVariants('vélo gravel dans les Alpes françaises');
+    expect(variants.first, 'vélo gravel dans les Alpes françaises');
+    expect(variants, contains('vélo gravel Alpes françaises'));
+    expect(variants.every((v) => v.split(' ').length >= 2), true);
+    expect(videoSearchVariants('@example'), ['@example']);
+    expect(videoSearchVariants('from:example vélo gravel Alpes'), ['from:example vélo gravel Alpes']);
+  });
+  test('cursor advances across empty filtered pages, detects cycles per lane', () {
+    final plan = videoSearchPlan('vélo gravel Alpes françaises', authenticated: true, top: true);
+    final lane = plan.first;
+    lane.acceptCursor('first');
+    expect(lane.exhausted, false);
+    lane.acceptCursor('second');
+    expect(lane.cursor, 'second');
+    lane.acceptCursor('first');
+    expect(lane.exhausted, true);
+    expect(plan[1].cursor, isNull);
+    expect(plan[1].exhausted, false);
+    expect(plan[1].query, lane.query);
+    expect(plan[1].top, isFalse);
+  });
+  test('dedupe across pages and variants, retaining long duration guard', () {
+    Tweet clip(String id, String path, int duration) => Tweet(
+      id: id, text: '', userHandle: '@example', isVideo: true,
+      mediaUrls: ['https://video.twimg.com/$path.mp4?token=$id'], durationMs: duration,
+    );
+    final seen = VideoSearchSeen();
+    final first = clip('a', 'one', 15001);
+    expect(seen.add([clip('short', 'short', 15000), first]), [first]);
+    expect(seen.add([first, clip('b', 'one', 20000)]), isEmpty);
+    expect(seen.add([clip('c', 'two', 20000)]), hasLength(1));
+  });
+  test('cache matches multiple meaningful terms, not unrelated results', () {
+    expect(cachedVideoSearchScore('vélo gravel Alpes françaises', 'vélo gravel dans les Alpes françaises'), 4);
+    expect(cachedVideoSearchScore('vélo gravel Alpes', 'vélo gravel dans les Alpes françaises'), 3);
+    expect(cachedVideoSearchScore('vélo urbain', 'vélo gravel dans les Alpes françaises'), 0);
+  });
+
   test('search terms accept keywords and hashtags', () {
     expect(normalizeVideoSearch('  football   féminin '), 'football féminin');
     expect(normalizeVideoSearch(' #Paris\n spectacle '), '#Paris spectacle');

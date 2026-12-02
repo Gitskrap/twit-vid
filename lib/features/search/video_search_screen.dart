@@ -38,17 +38,21 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
   List<Tweet> _results = [];
   FeedSort _sort = FeedSort.trending;
   String _query = '';
-  String? _cursor;
   String? _error;
   int _index = 0;
   int _searchVersion = 0;
   bool _isLoading = false;
   bool _loadingMore = false;
   bool _hasMore = false;
-  bool _usingPublicSearch = false;
   bool _usingCachedSearch = false;
   bool _poolScheduled = false;
   final _invalidDurationIds = <String>{};
+  List<VideoSearchLane> _lanes = [];
+  VideoSearchSeen _seen = VideoSearchSeen();
+  bool _cacheTried = false;
+  bool _broadened = false;
+  bool _hadSourceFailure = false;
+  bool _prefetchScheduled = false;
 
   @override
   void initState() {
@@ -68,228 +72,247 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
     super.dispose();
   }
 
-  Future<void> _runSearch({bool more = false}) async {
-    if (more && (_isLoading || _loadingMore || !_hasMore)) return;
+  static const _reserveTarget = 8;
+  static const _maxRequestsPerBatch = 5;
 
+  void _resetSources(String text) {
+    _lanes = videoSearchPlan(text,
+        authenticated: TwitterAccount.hasAuthSession(ref.read(accountProvider)),
+        top: _sort == FeedSort.trending || _sort == FeedSort.popular);
+    _cacheTried = false;
+    _hadSourceFailure = false;
+    _hasMore = _lanes.isNotEmpty;
+  }
+
+  bool get _pendingSources => _lanes.any((lane) => !lane.exhausted) || !_cacheTried;
+
+  Future<void> _runSearch({bool more = false, bool retry = false}) async {
+    if (more && (_isLoading || _loadingMore || (!_hasMore && !retry))) return;
     final text = more ? _query : normalizeVideoSearch(_input.text);
-    if (text.isEmpty) {
-      if (!more) {
-        if (_isLoading || _loadingMore) {
-          PrivacyDiagnostics.instance.record(DiagnosticEvent.searchCancelled);
-        }
-        _searchVersion++;
-        setState(() {
-          _isLoading = false;
-          _loadingMore = false;
-          _query = '';
-          _results = [];
-          _cursor = null;
-          _hasMore = false;
-          _error = null;
-        });
-        _focus.requestFocus();
-      }
-      return;
-    }
-
-    if (more) {
-      setState(() => _loadingMore = true);
-    } else {
+    if (!more) {
       if (_isLoading || _loadingMore) {
         PrivacyDiagnostics.instance.record(DiagnosticEvent.searchCancelled);
       }
       _searchVersion++;
+      _seen = VideoSearchSeen();
       _invalidDurationIds.clear();
-      _focus.unfocus();
+      _resetSources(text);
+      if (text.isNotEmpty) _focus.unfocus();
       ref.read(videoUiHiddenProvider.notifier).show();
       if (_pageController.hasClients) _pageController.jumpToPage(0);
       setState(() {
         _query = text;
         _results = [];
-        _cursor = null;
-        _hasMore = false;
-        _usingPublicSearch = false;
-        _usingCachedSearch = false;
         _index = 0;
-        _isLoading = true;
+        _isLoading = text.isNotEmpty;
         _loadingMore = false;
+        _usingCachedSearch = false;
+        _broadened = false;
         _error = null;
       });
+      if (text.isEmpty) {
+        _focus.requestFocus();
+        return;
+      }
+    } else {
+      if (retry && !_pendingSources) _resetSources(text);
+      setState(() { _loadingMore = true; _error = null; });
     }
 
-    PrivacyDiagnostics.instance.record(DiagnosticEvent.searchStarted);
-    final searchClock = Stopwatch()..start();
-    final requestVersion = _searchVersion;
-    final cursor = _cursor;
+    final version = _searchVersion;
+    final clock = Stopwatch()..start();
+    final diagnostics = PrivacyDiagnostics.instance;
+    diagnostics.record(more ? DiagnosticEvent.searchPageRequested : DiagnosticEvent.searchStarted);
+    var requests = 0;
+    var addedCount = 0;
+    bool current() => mounted && version == _searchVersion;
 
-    try {
-      // Prefer the signed-in X timeline when available. If it fails or
-      // returns no videos, fall back to public FxEmbed without X credentials.
-      // Keep the same provider for subsequent cursor pages.
-      bool usePublic = more
-          ? _usingPublicSearch
-          : !TwitterAccount.hasAuthSession(ref.read(accountProvider));
-      late TweetResponse response;
-      Future<TweetResponse> publicSearch() async {
-        try {
-          final handle = RegExp(r'^@([A-Za-z0-9_]{1,15})$').firstMatch(text)?.group(1);
-          final public = PublicXClient();
-          final result = await (handle != null
-              ? public.userVideos(handle, cursor: more ? cursor : null, count: 30)
-              : public.searchVideos(text, cursor: more ? cursor : null,
-                  count: 30, top: _sort == FeedSort.trending || _sort == FeedSort.popular))
-              .timeout(const Duration(seconds: 12));
-          if (result.tweets.isEmpty) {
-            PrivacyDiagnostics.instance.record(DiagnosticEvent.searchPublicEmpty);
-          }
-          return result;
-        } catch (_) {
-          PrivacyDiagnostics.instance.record(DiagnosticEvent.searchPublicUnavailable);
-          rethrow;
-        }
-      }
-      if (usePublic) {
-        response = await publicSearch();
-      } else {
-        try {
-          final client = ref.read(twitterClientProvider);
-          response = await client.fetchTrendingMedia(
-            query: text, sort: _sort, filters: const {MediaFilter.video},
-            cursor: more ? cursor : null, count: 30,
-            timeoutSeconds: 10, reportErrors: true, interactive: true,
-          ).timeout(const Duration(seconds: 11));
-          if (!more && videoSearchResults(response.tweets).isEmpty) {
-            PrivacyDiagnostics.instance.record(DiagnosticEvent.searchNativeEmpty);
-            final alternateSort = _sort == FeedSort.latest ? FeedSort.trending : FeedSort.latest;
-            {
-              response = await client.fetchTrendingMedia(
-                query: text, sort: alternateSort, filters: const {MediaFilter.video},
-                count: 30, timeoutSeconds: 7, reportErrors: true, interactive: true,
-              ).timeout(const Duration(seconds: 8));
-              if (videoSearchResults(response.tweets).isNotEmpty && mounted && _searchVersion == requestVersion) {
-                setState(() => _sort = alternateSort);
-              }
-            }
-          }
-        } catch (error) {
-          PrivacyDiagnostics.instance.record(DiagnosticEvent.searchNativeUnavailable);
-          if (!mounted || _searchVersion != requestVersion) return;
-          // A cursor belongs to its originating source.
-          if (more) rethrow;
-          usePublic = true;
-          response = await publicSearch();
-        }
-        if (!usePublic && !more && videoSearchResults(response.tweets).isEmpty) {
-          usePublic = true;
-          response = await publicSearch();
-        }
-      }
-      if (!mounted || _searchVersion != requestVersion) return;
-
+    List<Tweet> accept(Iterable<Tweet> raw) {
       final reactions = ref.read(localVideoReactionsProvider).value;
-      var videos = videoSearchResults(response.tweets)
-          .where((tweet) => reactions?[tweet.id]?.value != -1 && !_invalidDurationIds.contains(tweet.id)).toList();
-      bool cacheOnly = false;
-      if (!more && videos.isEmpty) {
-        videos = await _cachedSearch(text);
-        cacheOnly = videos.isNotEmpty;
-      }
-      if (!mounted || _searchVersion != requestVersion) return;
-      final knownIds = _results.map((tweet) => tweet.id).toSet();
-      final additional = videos.where((tweet) => !knownIds.contains(tweet.id));
-      setState(() {
-        _results = more ? [..._results, ...additional] : videos;
-        _usingPublicSearch = usePublic;
-        _usingCachedSearch = cacheOnly;
-        _cursor = cacheOnly ? null : response.cursorBottom;
-        _hasMore = !cacheOnly && response.tweets.isNotEmpty &&
-            response.cursorBottom != null &&
-            response.cursorBottom!.isNotEmpty &&
-            response.cursorBottom != cursor;
-        _error = null;
-      });
+      return _seen.add(raw.where((v) =>
+          reactions?[v.id]?.value != -1 && !_invalidDurationIds.contains(v.id)));
+    }
 
-      PrivacyDiagnostics.instance.record(
-          videos.isEmpty ? DiagnosticEvent.searchEmpty
-              : DiagnosticEvent.searchFound,
-          resultCount: videos.length, durationMs: searchClock.elapsedMilliseconds);
-      if (cacheOnly) {
-        PrivacyDiagnostics.instance.record(
-            DiagnosticEvent.searchCacheFallback);
-      }
-      if (videos.isNotEmpty) {
-        // Saves only tweet media and engagement, not the search terms.
-        unawaited(Repository.insertCachedMedia(videos).catchError((Object e) {
-          debugPrint('Unable to cache search videos: $e');
-        }));
+    void append(List<Tweet> videos, {bool cache = false, bool broadened = false}) {
+      if (videos.isEmpty || !current()) return;
+      addedCount += videos.length;
+      setState(() {
+        _results = [..._results, ...videos];
+        _usingCachedSearch = _usingCachedSearch || cache;
+        _broadened = _broadened || broadened;
+      });
+      if (!cache) {
+        unawaited(Repository.insertCachedMedia(videos).catchError((Object _) {}));
       }
       _warmupPlayers();
-    } catch (error) {
-      if (!mounted || _searchVersion != requestVersion) return;
-      if (error is TimeoutException) {
-        PrivacyDiagnostics.instance.record(DiagnosticEvent.searchTimeout);
-      } else if (error is FormatException) {
-        PrivacyDiagnostics.instance.record(DiagnosticEvent.searchInvalidResponse);
-      } else if (error is! PublicXHttpException && error is! StateError) {
-        PrivacyDiagnostics.instance.record(DiagnosticEvent.searchNetworkError);
-      }
-      if (!more) {
+    }
+
+    try {
+      while (current() && requests < _maxRequestsPerBatch &&
+          clock.elapsed < const Duration(seconds: 18)) {
+        final next = _lanes.where((lane) => !lane.exhausted);
+        if (next.isEmpty) break;
+        final lane = next.first;
+        final handle = RegExp(r'^@([A-Za-z0-9_]{1,15})$').firstMatch(lane.query)?.group(1);
+        if (lane.publicSource && handle == null && PublicXClient.searchCoolingDown) {
+          lane.exhausted = true;
+          _hadSourceFailure = true;
+          continue;
+        }
+        requests++;
+        if (lane.query != text && lane.cursor == null) {
+          diagnostics.record(DiagnosticEvent.searchQueryBroadened);
+        }
         try {
-          final accepted = await _cachedSearch(text);
-          if (!mounted || _searchVersion != requestVersion) return;
-          if (accepted.isNotEmpty) {
-            setState(() {
-              _results = accepted;
-              _usingCachedSearch = true;
-              _hasMore = false;
-              _cursor = null;
-              _error = null;
-            });
-            PrivacyDiagnostics.instance.record(
-                DiagnosticEvent.searchCacheFallback);
-            PrivacyDiagnostics.instance.record(
-                DiagnosticEvent.searchFound, resultCount: accepted.length,
-                durationMs: searchClock.elapsedMilliseconds);
-            _warmupPlayers();
-            return;
+          final TweetResponse response;
+          if (lane.publicSource) {
+            final client = PublicXClient();
+            response = await (handle != null
+                ? client.userVideos(handle, cursor: lane.cursor, count: 30)
+                : client.searchVideos(lane.query, cursor: lane.cursor, count: 30, top: lane.top))
+                .timeout(const Duration(seconds: 8));
+          } else {
+            response = await ref.read(twitterClientProvider).fetchTrendingMedia(
+              query: handle == null ? lane.query : 'from:$handle',
+              sort: lane.top ? FeedSort.trending : FeedSort.latest,
+              filters: const {MediaFilter.video}, cursor: lane.cursor,
+              count: 30, timeoutSeconds: 7, reportErrors: true, interactive: true,
+            ).timeout(const Duration(seconds: 8));
           }
-        } catch (_) {
-          // Keep the original error if the local database also fails.
+          if (!current()) return;
+          final prior = lane.cursor;
+          lane.acceptCursor(response.cursorBottom);
+          if (lane.exhausted) {
+            diagnostics.record(DiagnosticEvent.searchCursorExhausted);
+          }
+          final videos = accept(response.tweets);
+          diagnostics.record(videos.isEmpty
+              ? DiagnosticEvent.searchPageFiltered : DiagnosticEvent.searchPageAdded,
+              resultCount: videos.length);
+          if (response.tweets.isEmpty) {
+            diagnostics.record(lane.publicSource
+                ? DiagnosticEvent.searchPublicEmpty : DiagnosticEvent.searchNativeEmpty);
+          }
+          append(videos, broadened: lane.query != text);
+          // First display is quick. The reserve is filled in a separate batch.
+          if (videos.isNotEmpty && (!more || addedCount >= _reserveTarget)) break;
+          // Even an empty or duplicate-only page may have a NEW cursor.
+          // Cursor ownership stays with the exact source/query/sort.
+          if (prior != null && lane.cursor == prior) lane.exhausted = true;
+        } catch (error) {
+          if (!current()) return;
+          _hadSourceFailure = true;
+          lane.exhausted = true;
+          diagnostics.record(lane.publicSource
+              ? DiagnosticEvent.searchPublicUnavailable : DiagnosticEvent.searchNativeUnavailable);
+          if (error is TimeoutException) diagnostics.record(DiagnosticEvent.searchTimeout);
+          if (error is FormatException) diagnostics.record(DiagnosticEvent.searchInvalidResponse);
+          // Do not repeatedly hit a rate-limited or unavailable public endpoint.
+          if (lane.publicSource && PublicXClient.searchCoolingDown && handle == null) {
+            for (final candidate in _lanes.where((v) => v.publicSource)) {
+              candidate.exhausted = true;
+            }
+          }
         }
       }
-      PrivacyDiagnostics.instance.record(DiagnosticEvent.searchFailed,
-          durationMs: searchClock.elapsedMilliseconds);
-      if (mounted) {
-        setState(() => _error =
-          'Recherche en ligne indisponible. Essaie un profil @compte, '
-          'un hashtag déjà consulté ou réessaie plus tard.');
+
+      if (!current()) return;
+      if (!_cacheTried && (addedCount == 0 || !_lanes.any((lane) => !lane.exhausted))) {
+        _cacheTried = true;
+        try {
+          final cached = await _cachedSearch(text);
+          if (!current()) return;
+          final videos = accept(cached);
+          if (videos.isNotEmpty) {
+            diagnostics.record(DiagnosticEvent.searchCacheFallback);
+            append(videos, cache: true);
+          }
+        } catch (_) {
+          if (!current()) return;
+          _hadSourceFailure = true;
+        }
       }
+      if (!current()) return;
+      setState(() {
+        _hasMore = _pendingSources;
+        if (!_hasMore && _results.isEmpty && _hadSourceFailure) {
+          _error = 'Sources en ligne indisponibles. Réessaie ou modifie les mots-clés.';
+        }
+      });
+      diagnostics.record(addedCount > 0 ? DiagnosticEvent.searchFound
+          : (_hadSourceFailure && !_hasMore && _results.isEmpty
+              ? DiagnosticEvent.searchFailed : DiagnosticEvent.searchEmpty),
+          resultCount: addedCount, durationMs: clock.elapsedMilliseconds);
+      if (!_hasMore) diagnostics.record(DiagnosticEvent.searchPaginationExhausted);
     } finally {
-      if (mounted && _searchVersion == requestVersion) {
-        setState(() {
-          _isLoading = false;
-          _loadingMore = false;
-        });
+      if (current()) {
+        setState(() { _isLoading = false; _loadingMore = false; });
+        // Avoid unbounded automatic loops after empty batches. A tail page
+        // exposes an explicit continue/retry action even on an empty search.
+        if (addedCount > 0) _schedulePrefetch();
       }
     }
   }
 
   Future<List<Tweet>> _cachedSearch(String text) async {
     final handle = RegExp(r'^@([A-Za-z0-9_]{1,15})$').firstMatch(text)?.group(1);
-    final words = text.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    final List<Tweet> raw;
-    if (handle != null) {
-      raw = await Repository.getUserCachedMedia(handle, 100);
-    } else {
-      final anchor = (List<String>.of(words)..sort((a, b) => b.length.compareTo(a.length))).first;
-      raw = await Repository.getHashtagCachedMedia(anchor, 200,
+    if (handle != null) return Repository.getUserCachedMedia(handle, 200);
+    if (!isPlainVideoSearch(text)) {
+      return Repository.getHashtagCachedMedia(text, 200,
           filters: const {MediaFilter.video});
     }
-    if (!mounted) return [];
-    final reactions = ref.read(localVideoReactionsProvider).value;
-    return videoSearchResults(raw).where((v) =>
-        (handle != null || words.every((word) => v.text.toLowerCase().contains(word))) &&
-        reactions?[v.id]?.value != -1 && !_invalidDurationIds.contains(v.id)).take(50).toList();
+    final words = significantVideoSearchWords(text);
+    final anchors = [...words]..sort((a, b) => b.length.compareTo(a.length));
+    final candidates = <String, Tweet>{};
+    for (final anchor in anchors.take(4)) {
+      final raw = await Repository.getHashtagCachedMedia(anchor, 200,
+          filters: const {MediaFilter.video});
+      for (final video in raw) { candidates[video.id] = video; }
+    }
+    final ranked = candidates.values.where((v) => cachedVideoSearchScore(v.text, text) > 0).toList()
+      ..sort((a, b) => cachedVideoSearchScore(b.text, text).compareTo(cachedVideoSearchScore(a.text, text)));
+    return ranked;
+  }
+
+  void _schedulePrefetch() {
+    if (_prefetchScheduled || !_hasMore || _isLoading || _loadingMore ||
+        _results.length - _index > _reserveTarget) return;
+    _prefetchScheduled = true;
+    final version = _searchVersion;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _prefetchScheduled = false;
+      if (mounted && version == _searchVersion && _hasMore &&
+          !_isLoading && !_loadingMore && _results.length - _index <= _reserveTarget) {
+        unawaited(_runSearch(more: true));
+      }
+    });
+  }
+
+  Widget _searchTail() {
+    final loading = _isLoading || _loadingMore;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (loading) ...[
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            const Text('Recherche de nouvelles vidéos…'),
+          ] else ...[
+            Text(_hasMore ? 'D’autres résultats peuvent être disponibles.'
+                : _hadSourceFailure ? 'Les sources disponibles ont été épuisées ou sont indisponibles.'
+                : 'Tous les résultats disponibles ont été parcourus.',
+                textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () => unawaited(_runSearch(more: true, retry: !_hasMore)),
+              icon: const Icon(Icons.refresh),
+              label: Text(_hasMore ? 'Continuer la recherche' : 'Réessayer'),
+            ),
+          ],
+        ]),
+      ),
+    );
   }
 
   void _removeInvalidVideo(String id) {
@@ -305,7 +328,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
       if (!mounted) return;
       if (_results.isNotEmpty && _pageController.hasClients) _pageController.jumpToPage(_index);
       _warmupPlayers();
-      if (_hasMore && _results.length - _index < 4) unawaited(_runSearch(more: true));
+      _schedulePrefetch();
     });
   }
 
@@ -318,9 +341,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
       unawaited(Repository.markMediaAsPlayed(_results[next].id));
     }
     _warmupPlayers();
-    if (_hasMore && next >= _results.length - 4) {
-      unawaited(_runSearch(more: true));
-    }
+    _schedulePrefetch();
   }
 
   void _warmupPlayers() {
@@ -332,7 +353,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
       ref.read(castPlaylistProvider.notifier).setQueue(_results);
       final pool = ref.read(playerPoolProvider.notifier);
       final active = <String>{};
-      for (int i = _index - 1; i <= _index + 1; i++) {
+      for (int i = _index - 1; i <= _index + 3; i++) {
         if (i < 0 || i >= _results.length) continue;
         final tweet = _results[i];
         active.add(tweet.id);
@@ -393,9 +414,10 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
               child: PageView.builder(
                 controller: _pageController,
                 scrollDirection: Axis.vertical,
-                itemCount: _results.length,
+                itemCount: _results.length + 1,
                 onPageChanged: _changePage,
                 itemBuilder: (context, index) {
+                  if (index >= _results.length) return _searchTail();
                   final video = _results[index];
                   return TiktokFeedItem(
                   key: ValueKey(video.id),
@@ -404,16 +426,14 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
                   requireLongVideo: true,
                   onInvalidDuration: () => _removeInvalidVideo(video.id),
                   onPlaybackError: () {
-                    if (!mounted || index != _index || index >= _results.length - 1 || !_pageController.hasClients || _results[index].id != video.id) return;
+                    if (!mounted || index != _index || index >= _results.length || !_pageController.hasClients || _results[index].id != video.id) return;
                     _pageController.nextPage(duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
                   },
                   onDislike: () {
                     if (!mounted || index != _index || index >= _results.length || _results[index].id != video.id) return;
                     setState(() {
                       _results.removeAt(index);
-                      if (_results.isNotEmpty && _index >= _results.length) {
-                        _index = _results.length - 1;
-                      }
+                      _index = _results.isEmpty ? 0 : index.clamp(0, _results.length - 1).toInt();
                     });
                     if (_results.isNotEmpty && index >= _results.length) {
                       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -422,9 +442,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
                         }
                       });
                     }
-                    if (_hasMore && _results.length - _index < 4) {
-                      unawaited(_runSearch(more: true));
-                    }
+                    _schedulePrefetch();
                     if (_index < _results.length) {
                       ref.read(activeCastTweetProvider.notifier).selectFromPhone(_results[_index], _results);
                     }
@@ -438,7 +456,9 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
             Center(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: _isLoading
+                child: _query.isNotEmpty
+                    ? _searchTail()
+                    : _isLoading
                     ? const Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -507,8 +527,14 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
               left: 14,
               child: const Chip(
                 avatar: Icon(Icons.offline_bolt_outlined, size: 16),
-                label: Text('Résultats enregistrés · hors ligne'),
+                label: Text('Résultats du cache inclus'),
               ),
+            ),
+          if (_broadened && !hideUi && hasVideos && !_usingCachedSearch)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 132,
+              left: 14,
+              child: const Chip(label: Text('Recherche élargie')),
             ),
           if (!hideUi)
             Positioned(
@@ -582,7 +608,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
                           if (hasVideos) ...[
                             const Spacer(),
                             Text(
-                              (_index + 1).toString() +
+                              (_index + 1).clamp(1, _results.length).toString() +
                                   ' / ' +
                                   _results.length.toString(),
                               style: const TextStyle(color: Colors.white70),
