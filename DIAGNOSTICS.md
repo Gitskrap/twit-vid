@@ -41,3 +41,8 @@ Le filtre de durée réutilise videoSkippedTooShort et videoDurationUnknown dans
 ## Recherche v0.36.0
 
 searchQueryWords : nombre de mots (bucket uniquement) ; searchQueryBroadened : démarrage d'une variante ; searchPageRequested : lancement d'un lot de pagination ; searchPageAdded/searchPageFiltered : nombre de vidéos acceptées par page ; searchCandidatesRejected : nombre de candidats rejetés (durée, doublons, dislikes ou format) ; searchCursorExhausted : curseur absent/répété/cyclique pour une source ; searchPaginationExhausted : plus de sources en attente. searchFound/searchEmpty/searchFailed couvrent le résultat d'un lot initial ou paginé, ne pas les diviser uniquement par searchStarted. Aucune chaîne de recherche ni curseur dans le JSON.
+
+
+## Évolution v0.37.0
+
+`searchLaneNoProgress` : abandon après trois pages consécutives sans ajout. `searchTimelineInstructions`, `searchTimelineTweetCandidates`, `searchTimelineDecodeRejected` : nombres bucketés d'instructions, candidats et résultats non décodés. `searchTimelineCursorOnly` : aucun tweet décodé avec curseur bas. `searchOperationEmptyFallback` : essai d'une autre opération après première page vide. `videoTemporaryQuarantine` : échec définitif ajouté à la quarantaine en mémoire. Aucun terme, curseur, ID, URL ni corps HTTP dans le JSON.

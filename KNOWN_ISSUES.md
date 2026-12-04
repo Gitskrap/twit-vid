@@ -41,3 +41,8 @@ Sur 143 secondes, trois chargements initiaux rapprochés, deux erreurs de volume
 ## Rapport v0.35.0 — recherche à valider en v0.36.0
 
 Rapport anonyme de cinq minutes : une initialisation du fil, 11/11 relevés de réserve à la cible, 3/3 avances après dislike ; recherche : un lot avec 1–4 résultats, une requête vide, une indisponibilité de la source publique. Pas de preuve d'une limite X de trois mots : la recherche était stricte et le cache exigeait tous les mots. La pagination pouvait s'arrêter sur un curseur absent ou une page vide. Vérifier requêtes 4–8 mots (français/anglais), recherches explicites par compte/hashtag/opérateur, pagination après une page filtrée vide, déduplication, fin de stock et reprise, durée >15 s, arrêt des requêtes lors d'une nouvelle recherche. Le service distant peut rester indisponible et le cache est fini. Le Cast et le téléphone doivent suivre le même média après chargement de la page de fin. Aucun test matériel de la v0.36.0 encore confirmé.
+
+
+## Rapport v0.36.0 et v0.37.0 à vérifier
+
+Sur 170 secondes : 28 pages X sans tweet décodé en 19 secondes environ, 1–4 résultats de cache, annulation après 20,3 s ; service public indisponible plus tôt. Le rapport ne distingue pas jusqu'ici une réponse réellement vide d'un échec du décodeur. Réserve à la cible 18/35 relevés, 14/14 avances après dislike, trois échecs définitifs de lecture. Vérifier les nouveaux compteurs de structure, le passage à une autre variante après trois pages sans progrès, les curseurs et la réserve. Les fixtures synthétiques ne démontrent pas le fonctionnement du service X réel. La quarantaine est temporaire, sans modification des réactions.

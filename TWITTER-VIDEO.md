@@ -210,3 +210,8 @@ Le fichier de clé original (.p12) et son mot de passe doivent être conservés 
 - Le filtre de recherche local est réinitialisé et son champ synchronisé afin de ne plus cacher les nouveaux comptes.
 - Le bouton Ajouter depuis la recherche revient directement à la liste mise à jour ; les recherches réseau facultatives ne bloquent pas l'ajout local.
 - Test de non-régression : nouvel abonnement visible même lorsqu'un filtre précédent excluait son nom.
+
+
+### 0.37.0 — fiabilité recherche et réserve (en validation)
+
+Recherche : une combinaison source/requête/tri est abandonnée après trois pages consécutives sans nouvelle vidéo admissible, même si les curseurs changent. La requête exacte reste prioritaire, contraintes explicites (dont hashtags) préservées. Décodeur X : instructions, ajouts de modules, curseurs typés, enveloppes TweetWithVisibilityResults et MP4 détectées par URL ; priorité aux URL vidéo lorsqu'une photo précède une vidéo. Une première réponse vide peut déclencher une autre méthode/opération dans le budget existant ; mémorisation de l'opération uniquement si elle renvoie des tweets, curseurs associés à leur opération en mémoire. La recherche manuelle n'exclut plus automatiquement les réponses. Fil : déclenchement du remplissage sous 40 vidéos, objectif mesuré 30 inchangé, contrôle toutes les 3 s, cache de candidats élargi, jusqu'à trois sujets et quatre profils par lot, diversité sur dix auteurs récents, exclusion des vidéos déjà en file. Vidéo en échec définitif : quarantaine locale en mémoire de 30 min pour les nouveaux candidats du fil et de la recherche ; pas de dislike ni suppression des favoris. Tests CI et Android à confirmer. Les sources distantes peuvent rester indisponibles.

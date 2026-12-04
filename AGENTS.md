@@ -121,3 +121,6 @@ Additional invariants:
 ## Contrat de recherche v0.36.0
 
 Ne pas tronquer arbitrairement une requête à trois mots. Garder la recherche exacte prioritaire ; n'élargir que des recherches simples, sans supprimer les contraintes explicites. Le curseur appartient au triplet source/requête/tri. Une page filtrée vide n'est pas une fin tant que son curseur progresse. Dédupliquer les vidéos sur toute la session, y compris les vidéos retirées, ne jamais contourner le filtre de durée ni le dislike. Précharger et afficher un état de continuation explicite ; limiter les tentatives et respecter les indisponibilités/limites du service. Ne jamais présenter le défilement comme garanti infini. Ajouter tests et diagnostics sans termes ni identifiants.
+
+
+- v0.37.0: retire search lanes after three consecutive no-progress pages; preserve explicit hashtag syntax and cursor ownership. Decoder tests must use synthetic timelines. Diagnostics may record bounded counts and enum events, never raw payloads or identifiers. Playback quarantine is temporary and must not modify likes or favorites. Retain the 30-video diagnostic target even if refills start sooner.

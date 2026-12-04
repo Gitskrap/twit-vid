@@ -88,7 +88,7 @@ bool dislikeAdvancedToAnotherVideo(
   return after[index].id != rejectedId;
 }
 
-/// Reorder new candidates only. Prefer authors not shown in the last four
+/// Reorder new candidates only. Prefer authors not shown in the last ten
 /// slots; if supply is narrow, retain playable videos rather than starve.
 List<Tweet> diversifyAuthors(Iterable<Tweet> candidates, {
   Iterable<Tweet> previous = const <Tweet>[],

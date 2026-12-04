@@ -48,3 +48,6 @@ Référence de publication suivante vérifiée : v0.34.0, CI [46480945459](https
 
 
 v0.35.0 : CI [46964815267](https://github.com/Gitskrap/twit-vid/actions/runs/46964815267) réussie, APK et SHA-256 présents. v0.36.0 en préparation ; tests de variantes, curseurs, déduplication et cache dans test/features/search/video_search_utils_test.dart (déjà dans la suite CI). Vérifier analyse, tests, build et deux assets avant de déclarer la version disponible.
+
+
+v0.36.0 : CI [46969975820](https://github.com/Gitskrap/twit-vid/actions/runs/46969975820) réussie, APK et SHA-256 vérifiés. v0.37.0 : nouveaux tests dans video_search_utils_test.dart et fresh_video_queue_test.dart, déjà inclus dans la CI ; vérifier la publication des deux assets.
