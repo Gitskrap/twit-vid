@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../temporary_playback_failures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -104,6 +105,8 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
     _failureReported = true;
     _startupTimer?.cancel();
     PrivacyDiagnostics.instance.record(DiagnosticEvent.videoPlaybackFailed);
+    temporaryPlaybackFailures.mark(widget.tweet.id);
+    PrivacyDiagnostics.instance.record(DiagnosticEvent.videoTemporaryQuarantine);
     widget.onPlaybackError?.call();
   }
 

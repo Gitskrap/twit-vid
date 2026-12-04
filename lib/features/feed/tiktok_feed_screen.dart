@@ -33,6 +33,7 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
   bool _poolUpdateScheduled = false;
   String? _lastMarkedVideoId;
   static const int _reserveTarget = 30;
+  static const int _refillThreshold = 40;
   Timer? _reserveTimer;
   Timer? _advanceTimer;
   String? _pendingAdvanceId;
@@ -41,7 +42,7 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
   @override
   void initState() {
     super.initState();
-    _reserveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    _reserveTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (mounted) _maintainReserve();
     });
   }
@@ -76,7 +77,7 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
       _pageController.jumpToPage(_currentIndex + 1);
       return;
     }
-    if (!feed.isRefreshing && !feed.isLoadingMore && remaining < _reserveTarget) {
+    if (!feed.isRefreshing && !feed.isLoadingMore && remaining < _refillThreshold) {
       unawaited(ref.read(feedNotifierProvider.notifier).fetchMore());
     }
   }

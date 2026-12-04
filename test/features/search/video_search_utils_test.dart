@@ -1,8 +1,61 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xflow/core/client/twitter_client.dart';
 import 'package:xflow/core/models/tweet.dart';
 import 'package:xflow/features/search/video_search_utils.dart';
 
 void main() {
+  test('three consecutive no-progress pages retire only their lane', () {
+    final lane = VideoSearchLane('example', publicSource: false, top: true);
+    for (var i = 0; i < 2; i++) {
+      lane.acceptCursor('cursor$i');
+      expect(lane.recordPageProgress(0), isFalse);
+    }
+    lane.acceptCursor('cursor2');
+    expect(lane.recordPageProgress(0), isTrue);
+    expect(lane.exhausted, isTrue);
+    final next = VideoSearchLane('example', publicSource: false, top: false);
+    expect(next.recordPageProgress(0), isFalse);
+    expect(next.recordPageProgress(1), isFalse);
+    expect(next.recordPageProgress(0), isFalse);
+    expect(next.recordPageProgress(0), isFalse);
+    expect(next.exhausted, isFalse);
+  });
+  test('explicit hashtag search never drops its constraint', () {
+    expect(videoSearchVariants('#velo montagne neige route'), ['#velo montagne neige route']);
+  });
+  test('timeline reads moduleItems and visibility-wrapped tweets and typed cursors', () {
+    final result = <String, dynamic>{
+      '__typename': 'TweetWithVisibilityResults',
+      'tweet': {
+        'rest_id': '123',
+        'legacy': {
+          'full_text': 'example',
+          'extended_entities': {'media': [
+            {'type': 'photo', 'media_url_https': 'https://pbs.twimg.com/photo.jpg'},
+            {'type': 'video', 'media_url_https': 'https://pbs.twimg.com/thumb.jpg',
+             'video_info': {'duration_millis': 20000, 'variants': [
+               {'url': 'https://video.twimg.com/example.mp4', 'bitrate': 100}
+             ]}}
+          ]}
+        }
+      }
+    };
+    final page = TwitterClient().parseTimeline({
+      'instructions': [
+        {'type': 'TimelineAddToModule', 'moduleItems': [
+          {'item': {'itemContent': {'tweet_results': {'result': result}}}}
+        ]},
+        {'type': 'TimelineAddEntries', 'entries': [
+          {'entryId': 'custom-cursor', 'content': {'cursorType': 'Bottom', 'value': 'next'}}
+        ]}
+      ]
+    });
+    expect(page.cursorBottom, 'next');
+    expect(page.tweets, hasLength(1));
+    expect(page.tweets.single.mediaUrls, ['https://video.twimg.com/example.mp4']);
+    expect(page.tweets.single.durationMs, 20000);
+  });
+
   test('long queries are exact first and broaden only to relevant words', () {
     final variants = videoSearchVariants('vélo gravel dans les Alpes françaises');
     expect(variants.first, 'vélo gravel dans les Alpes françaises');

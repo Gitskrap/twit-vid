@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xflow/features/player/temporary_playback_failures.dart';
 import 'package:xflow/core/models/tweet.dart';
 import 'package:xflow/core/database/entities.dart';
 import 'package:xflow/features/feed/fresh_video_queue.dart';
@@ -16,6 +17,16 @@ Tweet clip(String id, String caption, {
 );
 
 void main() {
+  test('playback quarantine expires and is not a permanent rejection', () {
+    var now = DateTime(2026, 12, 4);
+    final failures = TemporaryPlaybackFailures(now: () => now);
+    failures.mark('failed');
+    expect(failures.contains('failed'), isTrue);
+    expect(failures.contains('other'), isFalse);
+    now = now.add(const Duration(minutes: 30));
+    expect(failures.contains('failed'), isFalse);
+  });
+
   test('keeps already visible video order and appends genuinely fresh items',
       () {
     final initial = [

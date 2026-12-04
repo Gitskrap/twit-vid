@@ -21,6 +21,7 @@ import 'hashtag_provider.dart';
 import 'hashtag_blacklist_provider.dart';
 import '../../core/models/local_video_reaction.dart';
 import '../player/player_pool_provider.dart';
+import '../player/temporary_playback_failures.dart';
 
 final twitterClientProvider = Provider((ref) => TwitterClient());
 
@@ -148,7 +149,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
       if (!ref.mounted) return const [];
       final retryAfter = _topicRetryAfter[topic];
       if (retryAfter != null && DateTime.now().isBefore(retryAfter)) continue;
-      if (requests++ >= 2) break;
+      if (requests++ >= 3) break;
       var usePublic = !authed || (_discoveryFromPublic[topic] == true &&
           _discoveryCursorByTopic[topic] != null);
       var cursor = _discoveryCursorByTopic[topic];
@@ -172,12 +173,14 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
           usePublic = true;
           cursor = null;
           _discoveryFromPublic[topic] = true;
+          _discoveryCursorByTopic.remove(topic);
         }
       }
       if (usePublic) {
         if (PublicXClient.searchCoolingDown) {
           PrivacyDiagnostics.instance.record(DiagnosticEvent.discoveryPublicUnavailable);
-          break;
+          _topicRetryAfter[topic] = DateTime.now().add(const Duration(minutes: 2));
+          continue;
         }
         try {
           response = await PublicXClient()
@@ -193,7 +196,8 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
       final next = response.cursorBottom;
       // A known exhausted cursor must not cause the same page to be
       // fetched repeatedly in one feed session.
-      final hasNext = next != null && next.isNotEmpty && next != cursor;
+      final hasNext = response.tweets.isNotEmpty && next != null && next.isNotEmpty && next != cursor;
+      _discoveryFromPublic[topic] = usePublic;
       _discoveryCursorByTopic[topic] = hasNext ? next : null;
       if (hasNext) {
         _topicRetryAfter.remove(topic);
@@ -206,7 +210,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
         if (!video.isVideo || video.mediaUrls.isEmpty ||
             (video.durationMs != null && video.durationMs! <= 15000) ||
             localHandles.contains(author) ||
-            alreadySeen.contains(video.id) ||
+            temporaryPlaybackFailures.contains(video.id) || alreadySeen.contains(video.id) ||
             _discoverySeen.contains(video.id) ||
             excludedByFeedback(video, reactions,
                 blockedHashtags: blockedHashtags)) { rejected++; continue; }
@@ -219,13 +223,13 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
     // clips from the local cache and public media of previously liked/watched
     // creators. Never invent unrelated topics or send diagnostic data.
     if (accepted.length < 20 && ref.mounted) {
-      final cached = await Repository.getCachedMediaCandidates(300,
+      final cached = await Repository.getCachedMediaCandidates(600,
           avoidWatchedContent: true, filters: const {MediaFilter.video});
       if (!ref.mounted) return const [];
       final matching = cachedVideosMatchingTopics(cached, topics);
       for (final v in matching) {
         final author = v.userHandle.replaceFirst('@', '').toLowerCase();
-        if (localHandles.contains(author) || alreadySeen.contains(v.id) ||
+        if (localHandles.contains(author) || temporaryPlaybackFailures.contains(v.id) || alreadySeen.contains(v.id) ||
             _discoverySeen.contains(v.id) ||
             excludedByFeedback(v, reactions, blockedHashtags: blockedHashtags)) continue;
         accepted.putIfAbsent(v.id, () => v.copyWith(source: 'Découverte'));
@@ -233,7 +237,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
       PrivacyDiagnostics.instance.record(DiagnosticEvent.discoveryCacheFallback,
           resultCount: accepted.length);
     }
-    if (accepted.length < 10 && ref.mounted) {
+    if ((accepted.length < 20 || accepted.values.map((v) => v.userHandle.toLowerCase()).toSet().length < 6) && ref.mounted) {
       final handles = <String>{
         for (final reaction in reactions.values)
           if (reaction.value == 1) reaction.author.replaceFirst('@', '').toLowerCase(),
@@ -245,7 +249,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
           ...handles.take(_profileRotation % handles.length)];
         _profileRotation++;
         final selected = rotated.where((h) =>
-            _profileRetryAfter[h]?.isAfter(DateTime.now()) != true).take(3).toList();
+            _profileRetryAfter[h]?.isAfter(DateTime.now()) != true).take(4).toList();
         final pages = await Future.wait(selected.map((h) async {
           _profileRetryAfter[h] = DateTime.now().add(const Duration(minutes: 5));
           try {
@@ -257,7 +261,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
         final before = accepted.length;
         for (final v in cachedVideosMatchingTopics(
             pages.expand((page) => page.tweets), topics)) {
-          if (alreadySeen.contains(v.id) || _discoverySeen.contains(v.id) ||
+          if (temporaryPlaybackFailures.contains(v.id) || alreadySeen.contains(v.id) || _discoverySeen.contains(v.id) ||
               excludedByFeedback(v, reactions, blockedHashtags: blockedHashtags)) continue;
           accepted.putIfAbsent(v.id, () => v.copyWith(source: 'Découverte'));
         }
@@ -266,7 +270,9 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
       }
     }
     PrivacyDiagnostics.instance.record(DiagnosticEvent.discoveryCandidatesRejected, resultCount: rejected);
-    final chosen = diversifyAuthors(accepted.values, previous: examples).take(30).toList();
+    final queued = state.value?.tweets ?? examples;
+    final queuedIds = queued.map((v) => v.id).toSet();
+    final chosen = diversifyAuthors(accepted.values.where((v) => !queuedIds.contains(v.id)), previous: queued).take(40).toList();
     PrivacyDiagnostics.instance.record(DiagnosticEvent.discoveryDistinctAuthors,
         resultCount: chosen.map((v) => v.userHandle.toLowerCase()).toSet().length);
     _discoverySeen.addAll(chosen.map((video) => video.id));
@@ -523,7 +529,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
     Set<String> blockedHashtags,
   ) async {
     final pool = await Repository.getCachedMediaCandidates(
-      (settings.loadBatchSize * settings.dbCandidateMultiplier).clamp(60, 300).toInt(),
+      (settings.loadBatchSize * settings.dbCandidateMultiplier).clamp(120, 600).toInt(),
       avoidWatchedContent: true,
       filters: const {MediaFilter.video},
       allowedHandles: allowedHandles.isEmpty ? null : allowedHandles,
@@ -545,7 +551,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
           followedHashtags: ref.read(hashtagListProvider).value ?? const <String>[],
           watchedVideos: await Repository.getMeaningfullyWatchedVideos(),
           blockedHashtags: blockedHashtags);
-        final cached = await Repository.getCachedMediaCandidates(200,
+        final cached = await Repository.getCachedMediaCandidates(400,
           avoidWatchedContent: true, filters: const {MediaFilter.video});
         final related = cachedVideosMatchingTopics(cached, topics).where((v) =>
           !allowedHandles.contains(v.userHandle.replaceFirst('@', '').toLowerCase())).toList();
@@ -554,7 +560,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
         selected = local;
       }
     }
-    return filterByFeedback(selected, reactions,
+    return filterByFeedback(selected.where((v) => !temporaryPlaybackFailures.contains(v.id)), reactions,
         blockedHashtags: blockedHashtags)
         .map((video) => video.copyWith(source: 'Cache')).toList();
   }
@@ -797,7 +803,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
       final liveReactions = ref.read(localVideoReactionsProvider).value ?? reactions;
       final merged = appendFreshVideos(latest.tweets,
           filterByFeedback(cached, liveReactions, blockedHashtags: blockedHashtags),
-          viewedIds: viewed, maxAdded: 30);
+          viewedIds: viewed, maxAdded: 40);
       final added = merged.length - latest.tweets.length;
       if (added > 0) {
         state = AsyncData(latest.copyWith(tweets: merged, isLoadingMore: added < 10));

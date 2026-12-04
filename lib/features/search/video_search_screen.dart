@@ -19,6 +19,7 @@ import '../player/player_pool_provider.dart';
 import '../player/video_ui_provider.dart';
 import '../settings/settings_provider.dart';
 import 'video_search_utils.dart';
+import '../player/temporary_playback_failures.dart';
 import '../diagnostics/privacy_diagnostics.dart';
 
 /// Searches videos across X rather than searching only followed accounts.
@@ -138,7 +139,7 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
     List<Tweet> accept(Iterable<Tweet> raw) {
       final reactions = ref.read(localVideoReactionsProvider).value;
       return _seen.add(raw.where((v) =>
-          reactions?[v.id]?.value != -1 && !_invalidDurationIds.contains(v.id)));
+          reactions?[v.id]?.value != -1 && !_invalidDurationIds.contains(v.id) && !temporaryPlaybackFailures.contains(v.id)));
     }
 
     void append(List<Tweet> videos, {bool cache = false, bool broadened = false}) {
@@ -204,6 +205,9 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
             diagnostics.record(DiagnosticEvent.searchCursorExhausted);
           }
           final videos = accept(response.tweets);
+          if (lane.recordPageProgress(videos.length)) {
+            diagnostics.record(DiagnosticEvent.searchLaneNoProgress);
+          }
           if (response.tweets.length > videos.length) {
             diagnostics.record(DiagnosticEvent.searchCandidatesRejected,
                 resultCount: response.tweets.length - videos.length);

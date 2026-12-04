@@ -81,6 +81,13 @@ enum DiagnosticEvent {
   searchCursorExhausted,
   searchQueryBroadened,
   searchPaginationExhausted,
+  searchLaneNoProgress,
+  searchTimelineInstructions,
+  searchTimelineTweetCandidates,
+  searchTimelineDecodeRejected,
+  searchTimelineCursorOnly,
+  searchOperationEmptyFallback,
+  videoTemporaryQuarantine,
   audioMuted,
   audioUnmuted,
   audioApplyFailed,
@@ -327,7 +334,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
     }
     return const JsonEncoder.withIndent('  ').convert({
       'format': 'twit_vid_anonymous_diagnostics_v1',
-      'app_version': '0.36.0',
+      'app_version': '0.37.0',
       'window_seconds': 300,
       'elapsed_seconds': ((now - origin).clamp(0, windowMs)) ~/ 1000,
       'event_count': _entries.length,

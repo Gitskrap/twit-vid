@@ -46,6 +46,8 @@ class TwitterClient {
   static int _subscriptionChunkIndex = 0;
   static String? _lastSubscribedQuery;
   static (String, String)? _workingSearchOperation;
+  // Bind continuation cursors to their originating operation in memory.
+  static final _cursorOperations = <(String, String, String), (String, String)>{};
 
   static Future<void> _waitForTurn({bool interactive = false, Duration? maxWait}) async {
     final clock = Stopwatch()..start();
@@ -539,7 +541,7 @@ class TwitterClient {
     String finalQuery = query ?? "";
 
     // Always exclude replies from feed discovery/trending queries to avoid duplicates and noise
-    if (!finalQuery.contains("-filter:replies")) {
+    if (!interactive && !finalQuery.contains("-filter:replies")) {
       finalQuery = finalQuery.isEmpty
           ? "-filter:replies"
           : "$finalQuery -filter:replies";
@@ -601,18 +603,32 @@ class TwitterClient {
         _olderGraphqlSearchTimelineUriPath,
       ];
 
+      final product = variables['product'] as String;
+      final cursorOperation = cursor == null ? null : _cursorOperations[(finalQuery, product, cursor)];
+      final preferred = cursorOperation ?? _workingSearchOperation;
       final attempts = <(String, String)>[
-        if (_workingSearchOperation != null) _workingSearchOperation!,
+        if (preferred != null) preferred,
         for (final path in operationPaths)
           for (final method in const ['GET', 'POST'])
-            if ((path, method) != _workingSearchOperation) (path, method),
+            if (cursorOperation == null && (path, method) != preferred) (path, method),
       ];
       final budget = Duration(seconds: timeoutSeconds);
       final clock = Stopwatch()..start();
       int? lastStatus;
+      TweetResponse? firstEmpty;
+      (String, String)? firstEmptyOperation;
+      void rememberCursor(TweetResponse page, (String, String) operation) {
+        final next = page.cursorBottom;
+        if (next == null || next.isEmpty) return;
+        _cursorOperations[(finalQuery, product, next)] = operation;
+        if (_cursorOperations.length > 256) _cursorOperations.remove(_cursorOperations.keys.first);
+      }
       for (final (path, method) in attempts) {
         final getUri = buildSearchTimelineUri(path);
-        if (clock.elapsed >= budget) throw TimeoutException('X search deadline');
+        if (clock.elapsed >= budget) {
+          if (firstEmpty != null) break;
+          throw TimeoutException('X search deadline');
+        }
         {
           _logTimelineRequest('fetchTrendingMedia', getUri, context: {
             'query': finalQuery,
@@ -704,7 +720,7 @@ class TwitterClient {
             }
             return TweetResponse(tweets: []);
           }
-          final parsed = _parseTweets(timeline);
+          final parsed = parseTimeline(timeline, reportDiagnostics: reportErrors);
           _logTimelineResult('fetchTrendingMedia', parsed, context: {
             'query': finalQuery,
             'operation': path,
@@ -716,9 +732,22 @@ class TwitterClient {
             throw StateError('La structure du fil de recherche X '
                 'est incompatible avec cette version.');
           }
-          _workingSearchOperation = (path, method);
+          // A cursor-only first page is not proof this operation works.
+          // Try at most one more successful response on another operation.
+          if (parsed.tweets.isEmpty && cursor == null && firstEmpty == null && attempts.length > 1) {
+            firstEmpty = parsed;
+            firstEmptyOperation = (path, method);
+            if (reportErrors) PrivacyDiagnostics.instance.record(DiagnosticEvent.searchOperationEmptyFallback);
+            continue;
+          }
+          if (parsed.tweets.isNotEmpty) _workingSearchOperation = (path, method);
+          rememberCursor(parsed, (path, method));
           return parsed;
         }
+      }
+      if (firstEmpty != null && firstEmptyOperation != null) {
+        rememberCursor(firstEmpty, firstEmptyOperation);
+        return firstEmpty;
       }
       if (reportErrors) {
         throw StateError('La recherche X est indisponible : ses identifiants '
@@ -1232,74 +1261,63 @@ class TwitterClient {
     return _parseTweets(timeline);
   }
 
-  TweetResponse _parseTweets(Map<String, dynamic> timeline) {
+  TweetResponse _parseTweets(Map<String, dynamic> timeline) => parseTimeline(timeline);
+
+  /// Accept entries, replacements and module additions. Walk only timeline
+  /// containers, never nested quoted/reposted tweet result payloads.
+  TweetResponse parseTimeline(Map<String, dynamic> timeline, {bool reportDiagnostics = false}) {
     final tweets = <Tweet>[];
-    final instructions = List.from(timeline['instructions'] ??
-        timeline['timeline']?['instructions'] ??
-        []);
-
-    // SearchTimeline can use multiple instructions (pin, add, replace and
-    // pagination). Only parsing the first instruction loses videos.
-    final entries = <dynamic>[];
-    for (final instruction in instructions) {
-      if (instruction is! Map) continue;
-      final batch = instruction['entries'];
-      if (batch is List) {
-        entries.addAll(batch);
-      } else if (instruction['entry'] != null) {
-        entries.add(instruction['entry']);
-      }
-    }
-    if (entries.isEmpty) {
-      AppLogger.log('No timeline entries. Instructions: ' +
-          instructions.toString());
-      return TweetResponse(tweets: []);
-    }
-
+    final instructions = timeline['instructions'] ?? timeline['timeline']?['instructions'];
     String? cursorTop;
     String? cursorBottom;
-
-    for (final entry in entries) {
-      final entryId = entry['entryId'] as String? ?? '';
-
-      if (entryId.startsWith('cursor-top-') ||
-          entryId.startsWith('sq-cursor-top-')) {
-        cursorTop = entry['content']?['value'] ??
-            entry['content']?['itemContent']?['value'];
-      } else if (entryId.startsWith('cursor-bottom-') ||
-          entryId.startsWith('sq-cursor-bottom-')) {
-        cursorBottom = entry['content']?['value'] ??
-            entry['content']?['itemContent']?['value'];
+    var candidateCount = 0;
+    var instructionCount = 0;
+    void visit(dynamic node, String entryId, [int depth = 0]) {
+      if (depth > 8 || node is! Map) return;
+      final id = node['entryId']?.toString() ?? entryId;
+      final type = node['cursorType']?.toString().toLowerCase();
+      final value = node['value'];
+      if (value is String && value.isNotEmpty) {
+        if (type == 'bottom' || id.startsWith('cursor-bottom-') || id.startsWith('sq-cursor-bottom-')) {
+          cursorBottom = value;
+        } else if (type == 'top' || id.startsWith('cursor-top-') || id.startsWith('sq-cursor-top-')) {
+          cursorTop = value;
+        }
       }
-
-      try {
-        final content = entry['content'];
-        if (content == null) continue;
-
-        if (content['entryType'] == 'TimelineTimelineModule') {
-          final items = List.from(content['items'] ?? []);
-          for (final item in items) {
-            final itemEntry = item['item'];
-            if (itemEntry != null) {
-              parseTweetResult(itemEntry, entryId, tweets);
-            }
-          }
-          continue;
+      if (node['tweet_results'] is Map || node['tweetResult'] is Map) {
+        candidateCount++;
+        parseTweetResult(Map<String, dynamic>.from(node), id, tweets);
+        return;
+      }
+      for (final key in const ['content', 'item', 'itemContent', 'entry']) {
+        final child = node[key];
+        if (child is Map) visit(child, id, depth + 1);
+      }
+      for (final key in const ['entries', 'items', 'moduleItems']) {
+        final children = node[key];
+        if (children is List) {
+          for (final child in children) { visit(child, id, depth + 1); }
         }
-
-        if (content['entryType'] == 'TimelineTimelineItem') {
-          parseTweetResult(content, entryId, tweets);
-        }
-      } catch (e) {
-        AppLogger.log('Error parsing entry $entryId: $e');
       }
     }
-
-    AppLogger.log(
-        'Parsing complete. Processed ${entries.length} entries. Found ${tweets.length} tweets.');
-
+    if (instructions is List) {
+      instructionCount = instructions.length;
+      for (final instruction in instructions) { visit(instruction, ''); }
+    }
+    if (reportDiagnostics) {
+      final diagnostics = PrivacyDiagnostics.instance;
+      diagnostics.record(DiagnosticEvent.searchTimelineInstructions, resultCount: instructionCount);
+      diagnostics.record(DiagnosticEvent.searchTimelineTweetCandidates, resultCount: candidateCount);
+      if (candidateCount > tweets.length) {
+        diagnostics.record(DiagnosticEvent.searchTimelineDecodeRejected, resultCount: candidateCount - tweets.length);
+      }
+      if (tweets.isEmpty && cursorBottom != null) {
+        diagnostics.record(DiagnosticEvent.searchTimelineCursorOnly);
+      }
+    }
+    final seen = <String>{};
     return TweetResponse(
-      tweets: tweets,
+      tweets: tweets.where((tweet) => seen.add(tweet.id)).toList(),
       cursorTop: cursorTop,
       cursorBottom: cursorBottom,
     );
@@ -1310,11 +1328,11 @@ class TwitterClient {
     try {
       var tweetResult = itemContent['itemContent']?['tweet_results']
               ?['result'] ??
-          itemContent['tweet_results']?['result'];
+          itemContent['tweet_results']?['result'] ?? itemContent['tweetResult']?['result'];
       if (tweetResult == null) return;
 
       if (tweetResult['__typename'] == 'TweetWithVisibilityResults') {
-        tweetResult = tweetResult['tweet_results']?['result'];
+        tweetResult = tweetResult['tweet'] ?? tweetResult['tweet_results']?['result'];
       }
       if (tweetResult == null) return;
 
@@ -1326,7 +1344,8 @@ class TwitterClient {
       if (legacy == null) return;
 
       String tweetId =
-          tweetResult['rest_id'] ?? tweetResult['tweet']?['rest_id'] ?? entryId;
+          (tweetResult['rest_id'] ?? tweetResult['tweet']?['rest_id'] ?? legacy['id_str'] ?? entryId).toString();
+      if (tweetId.isEmpty) return;
 
       var retweetedStatusResult = tweetResult['retweeted_status_result'] ??
           legacy['retweeted_status_result'] ??
@@ -1348,7 +1367,7 @@ class TwitterClient {
           var retweetedUserResults = retweetedCore?['user_results']?['result'];
           var retweetedScreenName =
               retweetedUserResults?['legacy']?['screen_name'];
-          if (retweetedScreenName != null) {
+          if (retweetedScreenName != null || retweetedCore != null) {
             tweetResult['core'] = retweetedCore;
           }
         }
@@ -1395,6 +1414,7 @@ class TwitterClient {
       }
 
       for (final m in allMedia) {
+        if (m is! Map) continue;
         if (m['type'] == 'video' || m['type'] == 'animated_gif') {
           isVideo = true;
           // X returns duration_millis for native videos. Animated GIFs
@@ -1407,12 +1427,16 @@ class TwitterClient {
           if (variants.isEmpty) continue;
 
           var bestVariant = variants
-              .where(
-                  (v) => v['content_type'] == 'video/mp4' && v['url'] != null)
+              .where((v) => v is Map && v['url'] != null &&
+                  (v['content_type'] == 'video/mp4' || Uri.tryParse(v['url'].toString())?.path.toLowerCase().endsWith('.mp4') == true))
               .toList()
             ..sort((a, b) => (b['bitrate'] ?? 0).compareTo(a['bitrate'] ?? 0));
 
           if (bestVariant.isNotEmpty) {
+            // A photo preceding the video must not become the playback URL.
+            if (!mediaUrls.any((url) => Uri.tryParse(url)?.path.toLowerCase().endsWith('.mp4') == true)) mediaUrls.clear();
+            thumbnailUrl = m['media_url_https']?.toString() ?? thumbnailUrl;
+            mediaKey = m['media_key']?.toString() ?? mediaKey;
             // Keep highest quality first for playback on the phone.
             // Preserve lower-bitrate MP4 variants as Cast fallbacks.
             for (final variant in bestVariant) {
@@ -1424,7 +1448,7 @@ class TwitterClient {
           } else if (variants.first['url'] != null) {
             mediaUrls.add(variants.first['url']);
           }
-        } else if (m['type'] == 'photo') {
+        } else if (m['type'] == 'photo' && !isVideo) {
           if (m['media_url_https'] != null) {
             mediaUrls.add(m['media_url_https']);
           }

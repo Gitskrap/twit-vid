@@ -1,5 +1,6 @@
 import '../../core/models/tweet.dart';
 import 'local_recommendation_profile.dart';
+import '../player/temporary_playback_failures.dart';
 
 /// The player owns the current index. Existing clips must stay in the exact
 /// same order while new recommendations are appended to the end.
@@ -25,7 +26,7 @@ List<Tweet> appendFreshVideos(
   for (final candidate in diversifyAuthors(candidates, previous: output)) {
     if (!candidate.isVideo || candidate.mediaUrls.isEmpty ||
         (candidate.durationMs != null && candidate.durationMs! <= 15000) ||
-        viewedIds.contains(candidate.id) || ids.contains(candidate.id)) {
+        temporaryPlaybackFailures.contains(candidate.id) || viewedIds.contains(candidate.id) || ids.contains(candidate.id)) {
       continue;
     }
     final key = candidate.mediaKey;
@@ -95,7 +96,7 @@ List<Tweet> diversifyAuthors(Iterable<Tweet> candidates, {
   String author(Tweet t) => t.userHandle.replaceFirst('@', '').toLowerCase();
   final remaining = candidates.toList();
   final result = <Tweet>[];
-  final recent = previous.toList().reversed.take(6).toList().reversed
+  final recent = previous.toList().reversed.take(10).toList().reversed
       .map(author).toList();
   while (remaining.isNotEmpty) {
     var best = 0;
@@ -116,7 +117,7 @@ List<Tweet> diversifyAuthors(Iterable<Tweet> candidates, {
     final chosen = remaining.removeAt(best);
     result.add(chosen);
     recent.add(author(chosen));
-    if (recent.length > 6) recent.removeAt(0);
+    if (recent.length > 10) recent.removeAt(0);
   }
   return result;
 }

@@ -21,7 +21,7 @@ List<Tweet> videoSearchResults(Iterable<Tweet> source) {
 
 /// Do not relax explicit X operators, phrases, or account restrictions.
 bool isPlainVideoSearch(String query) =>
-    !RegExp(r'["():@]|(?:^|\s)-|\b(?:OR|AND)\b').hasMatch(query);
+    !RegExp(r'["():@#]|(?:^|\s)-|\b(?:OR|AND)\b').hasMatch(query);
 
 const _searchStopWords = <String>{
   'le', 'la', 'les', 'un', 'une', 'des', 'de', 'du', 'et', 'en',
@@ -54,7 +54,8 @@ List<String> videoSearchVariants(String input) {
   variants.add(words.skip(words.length - 3).join(' '));
   final pair = ranked.take(2).toSet();
   variants.add(words.where(pair.contains).join(' '));
-  return variants.where((v) => v.isNotEmpty).take(6).toList();
+  final normalized = <String>{};
+  return variants.where((v) => v.isNotEmpty && normalized.add(v.toLowerCase())).take(6).toList();
 }
 
 /// A cursor belongs to one source, query and sort. Empty filtered pages can
@@ -67,6 +68,15 @@ class VideoSearchLane {
   String? cursor;
   bool exhausted = false;
   final _seenCursors = <String>{};
+  int _emptyPages = 0;
+
+  /// Limit each lane even when the server keeps returning fresh cursors.
+  bool recordPageProgress(int added) {
+    _emptyPages = added == 0 ? _emptyPages + 1 : 0;
+    if (_emptyPages < 3 || exhausted) return false;
+    exhausted = true;
+    return true;
+  }
 
   void acceptCursor(String? next) {
     if (next == null || next.trim().isEmpty || !_seenCursors.add(next)) {
