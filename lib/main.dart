@@ -54,7 +54,7 @@ class XFlowApp extends ConsumerWidget {
       }
       if (next == AppLifecycle.resumed) {
         debugPrint('XFLOW: App resumed. Ensuring BackgroundSync is active.');
-        TwitterClient.resetQueue();
+        // Do not reset a live request queue or its rate-limit cooldown on resume.
         BackgroundSync.restart(TwitterClient(), ref.read(settingsProvider));
       }
     });

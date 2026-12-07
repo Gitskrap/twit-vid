@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../core/utils/lifecycle_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../player/player_pool_provider.dart';
@@ -135,6 +136,19 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
     }
   }
 
+  void _excludePreloadedShort(String id) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_feedActive() || ref.read(activeCastTweetProvider) != null) return;
+      final feed = ref.read(feedNotifierProvider).value;
+      final index = feed?.tweets.indexWhere((v) => v.id == id) ?? -1;
+      // Never remove the playing or earlier page: indices must stay stable.
+      if (index <= _currentIndex) return;
+      ref.read(feedNotifierProvider.notifier).hideDislikedVideo(id);
+      _maintainReserve();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   void _managePool() {
     try {
       final feedAsync = ref.read(feedNotifierProvider);
@@ -151,7 +165,8 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
           activeIds.add(tweet.id);
 
           if (tweet.isVideo && tweet.mediaUrls.isNotEmpty) {
-            pool.warmup(tweet.id, tweet.mediaUrls.first);
+            pool.warmup(tweet.id, tweet.mediaUrls.first,
+                onShortVideo: i > _currentIndex ? _excludePreloadedShort : null);
           }
         }
       }
@@ -219,6 +234,21 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
         _pageController.jumpToPage(index);
         setState(() => _currentIndex = index);
         PrivacyDiagnostics.instance.record(DiagnosticEvent.castPhoneAligned);
+      });
+    });
+    ref.listen(lifecycleProvider, (_, next) {
+      if (next != AppLifecycle.resumed || !_feedActive()) return;
+      final castId = ref.read(activeCastTweetProvider);
+      if (castId == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_feedActive() || !_pageController.hasClients ||
+            ref.read(activeCastTweetProvider) != castId) return;
+        final index = ref.read(feedNotifierProvider).value?.tweets.indexWhere((v) => v.id == castId) ?? -1;
+        if (index >= 0 && index != _currentIndex) {
+          _pageController.jumpToPage(index);
+          setState(() => _currentIndex = index);
+          PrivacyDiagnostics.instance.record(DiagnosticEvent.castPhoneAligned);
+        }
       });
     });
     final account = ref.watch(accountProvider);

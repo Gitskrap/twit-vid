@@ -1,4 +1,6 @@
 import '../../core/models/tweet.dart';
+import '../player/verified_video_durations.dart';
+import '../player/temporary_playback_failures.dart';
 
 /// Picks the next eligible item without repeating clips that have been cast
 /// during this session. The ordering follows the active screen's playlist.
@@ -13,7 +15,8 @@ Tweet? nextCastVideo(
   if (currentIndex < 0) return null;
   for (var i = currentIndex + 1; i < items.length; i++) {
     final item = items[i];
-    if (alreadyCast.contains(item.id) ||
+    if (alreadyCast.contains(item.id) || verifiedVideoDurations.isShort(item.id) ||
+        temporaryPlaybackFailures.contains(item.id) ||
         !item.isVideo ||
         item.mediaUrls.isEmpty ||
         (item.durationMs != null && item.durationMs! <= 15000)) {

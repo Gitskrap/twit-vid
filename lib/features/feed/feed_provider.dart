@@ -22,6 +22,7 @@ import 'hashtag_blacklist_provider.dart';
 import '../../core/models/local_video_reaction.dart';
 import '../player/player_pool_provider.dart';
 import '../player/temporary_playback_failures.dart';
+import '../player/verified_video_durations.dart';
 
 final twitterClientProvider = Provider((ref) => TwitterClient());
 
@@ -210,7 +211,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
         if (!video.isVideo || video.mediaUrls.isEmpty ||
             (video.durationMs != null && video.durationMs! <= 15000) ||
             localHandles.contains(author) ||
-            temporaryPlaybackFailures.contains(video.id) || alreadySeen.contains(video.id) ||
+            verifiedVideoDurations.isShort(video.id) || temporaryPlaybackFailures.contains(video.id) || alreadySeen.contains(video.id) ||
             _discoverySeen.contains(video.id) ||
             excludedByFeedback(video, reactions,
                 blockedHashtags: blockedHashtags)) { rejected++; continue; }
@@ -229,7 +230,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
       final matching = cachedVideosMatchingTopics(cached, topics);
       for (final v in matching) {
         final author = v.userHandle.replaceFirst('@', '').toLowerCase();
-        if (localHandles.contains(author) || temporaryPlaybackFailures.contains(v.id) || alreadySeen.contains(v.id) ||
+        if (localHandles.contains(author) || verifiedVideoDurations.isShort(v.id) || temporaryPlaybackFailures.contains(v.id) || alreadySeen.contains(v.id) ||
             _discoverySeen.contains(v.id) ||
             excludedByFeedback(v, reactions, blockedHashtags: blockedHashtags)) continue;
         accepted.putIfAbsent(v.id, () => v.copyWith(source: 'Découverte'));
@@ -261,7 +262,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
         final before = accepted.length;
         for (final v in cachedVideosMatchingTopics(
             pages.expand((page) => page.tweets), topics)) {
-          if (temporaryPlaybackFailures.contains(v.id) || alreadySeen.contains(v.id) || _discoverySeen.contains(v.id) ||
+          if (verifiedVideoDurations.isShort(v.id) || temporaryPlaybackFailures.contains(v.id) || alreadySeen.contains(v.id) || _discoverySeen.contains(v.id) ||
               excludedByFeedback(v, reactions, blockedHashtags: blockedHashtags)) continue;
           accepted.putIfAbsent(v.id, () => v.copyWith(source: 'Découverte'));
         }
@@ -560,7 +561,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
         selected = local;
       }
     }
-    return filterByFeedback(selected.where((v) => !temporaryPlaybackFailures.contains(v.id)), reactions,
+    return filterByFeedback(selected.where((v) => !verifiedVideoDurations.isShort(v.id) && !temporaryPlaybackFailures.contains(v.id)), reactions,
         blockedHashtags: blockedHashtags)
         .map((video) => video.copyWith(source: 'Cache')).toList();
   }

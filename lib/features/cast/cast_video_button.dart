@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/utils/lifecycle_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_chrome_cast/flutter_chrome_cast.dart';
 
@@ -54,6 +56,59 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
   Tweet? _pendingSelection;
   bool _confirmedPlaying = false;
   int _selectionGeneration = 0;
+  int _stopGeneration = 0;
+  bool _keepAliveRequested = false;
+  bool _inBackground = false;
+  Timer? _statusPoll;
+  Timer? _disconnectGrace;
+  static const _lifecycleChannel = MethodChannel('fr.twittervideo.client/cast_lifecycle');
+
+  Future<void> _startKeepAlive() async {
+    if (_keepAliveRequested) return;
+    _keepAliveRequested = true;
+    try {
+      final accepted = await _lifecycleChannel.invokeMethod<bool>('start');
+      if (accepted != true) {
+        _keepAliveRequested = false;
+        PrivacyDiagnostics.instance.record(DiagnosticEvent.castKeepAliveFailed);
+      }
+    } catch (_) {
+      _keepAliveRequested = false;
+      PrivacyDiagnostics.instance.record(DiagnosticEvent.castKeepAliveFailed);
+    }
+  }
+
+  Future<void> _stopKeepAlive() async {
+    _keepAliveRequested = false;
+    _statusPoll?.cancel();
+    _statusPoll = null;
+    _disconnectGrace?.cancel();
+    _disconnectGrace = null;
+    try { await _lifecycleChannel.invokeMethod<void>('stop'); } catch (_) {}
+  }
+
+  void _observeLifecycle(AppLifecycle next) {
+    if (state == null && !_loading) return;
+    if (next == AppLifecycle.paused || next == AppLifecycle.hidden) {
+      if (!_inBackground) {
+        _inBackground = true;
+        PrivacyDiagnostics.instance.record(DiagnosticEvent.castBackgrounded);
+      }
+    } else if (next == AppLifecycle.resumed) {
+      if (_inBackground) {
+        _inBackground = false;
+        PrivacyDiagnostics.instance.record(DiagnosticEvent.castResumed);
+      }
+      _consumeStatus(GoogleCastRemoteMediaClient.instance.mediaStatus);
+      if (_activeDevice != null && !_stoppedByUser) {
+        unawaited(_lifecycleChannel.invokeMethod<bool>('isRunning').then((running) async {
+          if (!ref.mounted || _stoppedByUser || running == true) return;
+          _keepAliveRequested = false;
+          await _startKeepAlive();
+        }).catchError((Object _) {}));
+      }
+    }
+  }
 
   /// The visible page is the remote control while a Cast session is active.
   void selectFromPhone(Tweet tweet, List<Tweet> queue) {
@@ -90,7 +145,24 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
 
   @override
   String? build() {
+    _lifecycleChannel.setMethodCallHandler((call) async {
+      if (!ref.mounted) return;
+      if (call.method == 'nativeStop') {
+        PrivacyDiagnostics.instance.record(DiagnosticEvent.castNativeStop);
+        await stop();
+      } else if (call.method == 'serviceStarted') {
+        PrivacyDiagnostics.instance.record(DiagnosticEvent.castKeepAliveStarted);
+      } else if (call.method == 'serviceFailed') {
+        _keepAliveRequested = false;
+        PrivacyDiagnostics.instance.record(DiagnosticEvent.castKeepAliveFailed);
+      }
+    });
+    ref.listen(lifecycleProvider, (_, next) => _observeLifecycle(next));
     ref.onDispose(() {
+      _lifecycleChannel.setMethodCallHandler(null);
+      _statusPoll?.cancel();
+      _disconnectGrace?.cancel();
+      unawaited(_stopKeepAlive());
       _sessionSubscription?.cancel();
       _mediaSubscription?.cancel();
       _activeDevice = null;
@@ -104,22 +176,21 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
   void _watchSession() {
     _sessionSubscription ??=
         GoogleCastSessionManager.instance.currentSessionStream.listen((session) {
-      if (session == null ||
-          session.connectionState == GoogleCastConnectState.disconnected) {
-        // Initial connection transitions may briefly emit disconnected.
-        // Don't tear down the proxy before the TV requests its video.
-        final hadActivePlayback = state != null;
-        state = null;
-        if (hadActivePlayback) {
+      if (_stoppedByUser || !ref.mounted) return;
+      if (session != null && session.connectionState == GoogleCastConnectState.connected) {
+        _disconnectGrace?.cancel();
+        _disconnectGrace = null;
+        return;
+      }
+      if (_loading || state == null || _disconnectGrace?.isActive == true) return;
+      if (session == null || session.connectionState == GoogleCastConnectState.disconnected) {
+        // SDK may briefly lose the session while Android changes activity state.
+        _disconnectGrace = Timer(const Duration(seconds: 8), () {
+          if (!ref.mounted || _stoppedByUser || _loading ||
+              GoogleCastSessionManager.instance.hasConnectedSession) return;
           PrivacyDiagnostics.instance.record(DiagnosticEvent.castDisconnected);
-          _activeDevice = null;
-          _stoppedByUser = true;
-          _mediaSubscription?.cancel();
-          _mediaSubscription = null;
-          final proxy = _proxy;
-          _proxy = null;
-          if (proxy != null) unawaited(proxy.close());
-        }
+          unawaited(stop());
+        });
       }
     });
   }
@@ -132,6 +203,9 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
   }) async {
     if (_loading) throw StateError('Un chargement Cast est déjà en cours.');
     _loading = true;
+    final wasActive = state != null;
+    final stopGeneration = _stopGeneration;
+    var succeeded = false;
     _confirmedPlaying = false;
     _currentMediaSessionId = null;
     try {
@@ -147,7 +221,9 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
       _playlist = latestQueue.any((t) => t.id == tweet.id)
           ? List<Tweet>.from(latestQueue)
           : [tweet, ...latestQueue];
+      await _startKeepAlive();
     }
+    if (_stoppedByUser || stopGeneration != _stopGeneration) throw StateError('Cast arrêté.');
     if (!tweet.isVideo || tweet.mediaUrls.isEmpty) {
       throw StateError('Cette publication ne comporte pas de vidéo.');
     }
@@ -167,6 +243,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     final candidates = selectCastCandidates(urls, quality);
     Object? lastError;
     for (final candidate in candidates) {
+      if (_stoppedByUser || stopGeneration != _stopGeneration) break;
       try {
         await _cast(device, candidate, tweetId: tweet.id);
         _activeDevice = device;
@@ -174,6 +251,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
         _castSessionIds.add(tweet.id);
         _watchPlaybackCompletion();
         PrivacyDiagnostics.instance.record(DiagnosticEvent.castPlaySucceeded);
+        succeeded = true;
         return;
       } catch (error) {
         lastError = error;
@@ -187,6 +265,9 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     );
     } finally {
       _loading = false;
+      if (!succeeded && !wasActive && !automatic && stopGeneration == _stopGeneration) {
+        await stop();
+      }
       if (ref.mounted) unawaited(_drainSelection());
     }
   }
@@ -196,28 +277,43 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     _castSessionIds.clear();
     _mediaSubscription?.cancel();
     _mediaSubscription = null;
-    await _cast(device, testVideo, tweetId: null);
+    await _startKeepAlive();
+    try {
+      await _cast(device, testVideo, tweetId: null);
+    } catch (_) {
+      await stop();
+      rethrow;
+    }
   }
 
   /// React only to a genuine end-of-media status: pause, buffering and
   /// user-requested STOP are not "next video" signals.
   void _watchPlaybackCompletion() {
-    _mediaSubscription ??=
-      GoogleCastRemoteMediaClient.instance.mediaStatusStream.listen((status) {
-        if (_loading || _stoppedByUser || _advancing || state == null ||
-            state == '__diagnostic__' || status == null) return;
-        if (!isConfirmedCastFinish(loading: _loading, confirmedPlaying: _confirmedPlaying,
-            expectedSession: _currentMediaSessionId, reportedSession: status.mediaSessionID,
-            idle: status.playerState.name.toLowerCase() == 'idle',
-            finished: status.idleReason?.name.toLowerCase() == 'finished')) return;
-        _confirmedPlaying = false; // consume this finish exactly once
-        PrivacyDiagnostics.instance.record(DiagnosticEvent.castVideoFinished);
-        _advancing = true;
-        unawaited(_playNextAutomatically().whenComplete(() {
-          _advancing = false;
-          if (ref.mounted) unawaited(_drainSelection());
-        }));
-      });
+    _mediaSubscription ??= GoogleCastRemoteMediaClient.instance.mediaStatusStream.listen(_consumeStatus);
+    // Reconcile cached receiver status even if a platform stream event was
+    // missed while the Flutter UI was paused; no new LOAD for stale FINISHED.
+    _statusPoll ??= Timer.periodic(const Duration(seconds: 3), (_) {
+      if (ref.mounted && !_stoppedByUser) {
+        _consumeStatus(GoogleCastRemoteMediaClient.instance.mediaStatus);
+      }
+    });
+  }
+
+  void _consumeStatus(GoggleCastMediaStatus? status) {
+    if (!ref.mounted || _loading || _stoppedByUser || _advancing || state == null ||
+        state == '__diagnostic__' || status == null) return;
+    if (!isConfirmedCastFinish(loading: _loading, confirmedPlaying: _confirmedPlaying,
+        expectedSession: _currentMediaSessionId, reportedSession: status.mediaSessionID,
+        idle: status.playerState.name.toLowerCase() == 'idle',
+        finished: status.idleReason?.name.toLowerCase() == 'finished')) return;
+    _confirmedPlaying = false;
+    PrivacyDiagnostics.instance.record(DiagnosticEvent.castVideoFinished);
+    if (_inBackground) PrivacyDiagnostics.instance.record(DiagnosticEvent.castBackgroundAutoNext);
+    _advancing = true;
+    unawaited(_playNextAutomatically().whenComplete(() {
+      _advancing = false;
+      if (ref.mounted) unawaited(_drainSelection());
+    }));
   }
 
   Future<void> _playNextAutomatically() async {
@@ -296,7 +392,16 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     required String? tweetId,
   }) async {
     _watchSession();
+    final generation = _stopGeneration;
     final sessions = GoogleCastSessionManager.instance;
+    Future<void> ensureNotStopped() async {
+      if (!_stoppedByUser && generation == _stopGeneration && ref.mounted) return;
+      if (_stoppedByUser && sessions.hasConnectedSession) {
+        await sessions.endSessionAndStopCasting();
+      }
+      throw StateError('Cast arrêté.');
+    }
+    await ensureNotStopped();
 
     // Starting a Cast receiver and establishing a connected media session are
     // separate operations. Previously LOAD was fired immediately after
@@ -325,6 +430,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
       }
     }
 
+    await ensureNotStopped();
     // On the X route the television downloads from this phone, not from the
     // X CDN. HTTP Range and browser-compatible CORS are forwarded locally.
     Uri castUrl = videoUrl;
@@ -347,6 +453,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
       if (previous != null) await previous.close();
     }
 
+    await ensureNotStopped();
     final client = GoogleCastRemoteMediaClient.instance;
     final previousMediaSessionId = client.mediaStatus?.mediaSessionID;
     // Never send user authentication headers to the Chromecast.
@@ -386,7 +493,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
         await client.mediaStatusStream.firstWhere(confirms)
             .timeout(const Duration(seconds: 25));
 
-    if (_stoppedByUser) throw StateError('Cast arrêté.');
+    await ensureNotStopped();
     _currentMediaSessionId = confirmed!.mediaSessionID;
     _confirmedPlaying = true;
     state = tweetId ?? '__diagnostic__';
@@ -398,6 +505,8 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     _confirmedPlaying = false;
     _pendingSelection = null;
     _selectionGeneration++;
+    _stopGeneration++;
+    _inBackground = false;
     _mediaSubscription?.cancel();
     _mediaSubscription = null;
     _activeDevice = null;
@@ -410,6 +519,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
       final proxy = _proxy;
       _proxy = null;
       if (proxy != null) await proxy.close();
+      await _stopKeepAlive();
     }
   }
 }

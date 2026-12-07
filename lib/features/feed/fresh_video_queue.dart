@@ -1,6 +1,7 @@
 import '../../core/models/tweet.dart';
 import 'local_recommendation_profile.dart';
 import '../player/temporary_playback_failures.dart';
+import '../player/verified_video_durations.dart';
 
 /// The player owns the current index. Existing clips must stay in the exact
 /// same order while new recommendations are appended to the end.
@@ -26,7 +27,7 @@ List<Tweet> appendFreshVideos(
   for (final candidate in diversifyAuthors(candidates, previous: output)) {
     if (!candidate.isVideo || candidate.mediaUrls.isEmpty ||
         (candidate.durationMs != null && candidate.durationMs! <= 15000) ||
-        temporaryPlaybackFailures.contains(candidate.id) || viewedIds.contains(candidate.id) || ids.contains(candidate.id)) {
+        verifiedVideoDurations.isShort(candidate.id) || temporaryPlaybackFailures.contains(candidate.id) || viewedIds.contains(candidate.id) || ids.contains(candidate.id)) {
       continue;
     }
     final key = candidate.mediaKey;

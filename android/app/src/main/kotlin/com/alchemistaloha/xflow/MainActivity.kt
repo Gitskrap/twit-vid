@@ -23,6 +23,17 @@ import io.flutter.plugin.common.MethodChannel
 /** Volume buttons control Cast while connected; otherwise Android behaves normally. */
 class MainActivity : FlutterFragmentActivity() {
     private val diagnosticIo = Executors.newSingleThreadExecutor()
+    private var castLifecycleChannel: MethodChannel? = null
+
+    override fun onDestroy() {
+        // Home, lock and activity recreation are not explicit closure.
+        if (isFinishing && !isChangingConfigurations && CastKeepAliveService.requested) {
+            CastKeepAliveService.endOwnedSession(this)
+        }
+        castLifecycleChannel = null
+        CastKeepAliveService.listener = null
+        super.onDestroy()
+    }
     private var previousSession: CastSession? = null
     private var requestedVolume = Double.NaN
     private var lastChangeAt = 0L
@@ -66,6 +77,33 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        castLifecycleChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "fr.twittervideo.client/cast_lifecycle").also { channel ->
+            CastKeepAliveService.listener = { event -> channel.invokeMethod(event, null) }
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "start" -> {
+                        try {
+                            CastKeepAliveService.requested = true
+                            val intent = Intent(this, CastKeepAliveService::class.java)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
+                            else startService(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            CastKeepAliveService.requested = false
+                            result.success(false)
+                        }
+                    }
+                    "stop" -> {
+                        CastKeepAliveService.requested = false
+                        stopService(Intent(this, CastKeepAliveService::class.java))
+                        result.success(null)
+                    }
+                    "isRunning" -> result.success(CastKeepAliveService.running)
+                    else -> result.notImplemented()
+                }
+            }
+        }
         // No APK, token or GitHub secret is embedded in this native channel.
         // Flutter downloads and verifies a GitHub Release before we show the
         // normal Android package installation confirmation.

@@ -1,4 +1,5 @@
 import '../../core/models/tweet.dart';
+import '../player/verified_video_durations.dart';
 
 String normalizeVideoSearch(String value) =>
     value.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -9,7 +10,7 @@ List<Tweet> videoSearchResults(Iterable<Tweet> source) {
   final seen = <String>{};
   return [
     for (final tweet in source)
-      if (tweet.isVideo &&
+      if (tweet.isVideo && !verifiedVideoDurations.isShort(tweet.id) &&
           (tweet.durationMs == null || tweet.durationMs! > 15000) &&
           tweet.mediaUrls.any((url) =>
               Uri.tryParse(url)?.path.toLowerCase().endsWith('.mp4') == true) &&

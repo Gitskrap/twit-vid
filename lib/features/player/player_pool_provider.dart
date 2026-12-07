@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'video_audio_provider.dart';
+import 'verified_video_durations.dart';
+import '../../core/database/repository.dart';
 import '../diagnostics/privacy_diagnostics.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -11,6 +13,8 @@ class PlayerInstance {
 
   bool disposed = false;
   bool prepared = false;
+  StreamSubscription<Duration>? durationSubscription;
+  void Function(String)? onShortVideo;
   Future<void> volumeTail = Future<void>.value();
   PlayerInstance(this.player, this.controller);
 
@@ -19,6 +23,7 @@ class PlayerInstance {
     // if Player is disposed, but it's safer to check and follow best practices
     // especially for native resources.
     disposed = true;
+    durationSubscription?.cancel();
     player.dispose();
   }
 }
@@ -41,8 +46,15 @@ class PlayerPoolNotifier extends Notifier<Map<String, PlayerInstance>> {
     return {};
   }
 
-  void warmup(String id, String url, {bool isLandscape = false}) {
-    if (state.containsKey(id)) return;
+  void warmup(String id, String url, {bool isLandscape = false, void Function(String)? onShortVideo}) {
+    final existing = state[id];
+    if (existing != null) {
+      if (onShortVideo != null) {
+        existing.onShortVideo = onShortVideo;
+        if (verifiedVideoDurations.isShort(id)) onShortVideo(id);
+      }
+      return;
+    }
 
     final player = Player();
     final controller = VideoController(
@@ -52,7 +64,17 @@ class PlayerPoolNotifier extends Notifier<Map<String, PlayerInstance>> {
       ),
     );
     // Must mute before opening media: no audible first frame at app launch.
-    final instance = PlayerInstance(player, controller);
+    final instance = PlayerInstance(player, controller)..onShortVideo = onShortVideo;
+    instance.durationSubscription = player.stream.duration.listen((duration) {
+      if (instance.disposed || !ref.mounted) return;
+      final ms = duration.inMilliseconds;
+      if (!verifiedVideoDurations.update(id, ms)) return;
+      unawaited(Repository.saveResolvedVideoDuration(id, ms).catchError((Object _) {}));
+      if (verifiedVideoDurations.isShort(id) && instance.onShortVideo != null) {
+        PrivacyDiagnostics.instance.record(DiagnosticEvent.videoPreloadTooShort);
+        instance.onShortVideo?.call(id);
+      }
+    });
     state = {...state, id: instance};
     unawaited(_prepare(instance, url));
   }

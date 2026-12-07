@@ -21,7 +21,7 @@ void main() {
     recorder.record(DiagnosticEvent.searchStarted);
     expect(recorder.isRecording, true);
     expect(report()['event_count'], 1);
-    expect(report()['app_version'], '0.37.0');
+    expect(report()['app_version'], '0.38.0');
   });
 
   test('exports only the last five minutes using relative timestamps', () {
@@ -78,6 +78,18 @@ void main() {
     for (final value in (data['privacy'] as Map).values) {
       expect(value, false);
     }
+  });
+
+  test('only HTTP events accept an actual HTTP status code', () {
+    recorder.record(DiagnosticEvent.searchHttpOther, httpStatus: 404);
+    recorder.record(DiagnosticEvent.searchHttpUnavailable, httpStatus: 503);
+    recorder.record(DiagnosticEvent.searchHttpOther, httpStatus: 123456);
+    recorder.record(DiagnosticEvent.videoLiked, httpStatus: 200);
+    final timeline = report()['timeline'] as List;
+    expect(timeline[0]['http_status'], 404);
+    expect(timeline[1]['http_status'], 503);
+    expect(timeline[2].containsKey('http_status'), false);
+    expect(timeline[3].containsKey('http_status'), false);
   });
 
   test('recent events survive a restart but expired ones do not', () async {

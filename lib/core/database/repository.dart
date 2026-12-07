@@ -392,6 +392,10 @@ class Repository {
       // Update only newly retrieved metadata. Keep played_count, history and
       // any reliable previously cached metric if X omitted it this time.
       final updates = <String, Object?>{};
+      if (tweet.isVideo && tweet.mediaUrls.isNotEmpty) {
+        updates['media_urls'] = jsonEncode(tweet.mediaUrls);
+        if (tweet.thumbnailUrl != null) updates['thumbnail_url'] = tweet.thumbnailUrl;
+      }
       if (tweet.retrievedVia != null) {
         updates['retrieved_via'] = tweet.retrievedVia;
       }
@@ -429,7 +433,7 @@ class Repository {
 
     // Use a subquery to exclude any tweets whose media_key has been played elsewhere
     String whereClause = 'played_count = 0 AND (duration_watched IS NULL OR duration_watched < 7)';
-    if (allowedHandles != null) {
+    if (allowedHandles != null || (filters?.length == 1 && filters!.contains(MediaFilter.video))) {
       whereClause += ' AND (duration_ms IS NULL OR duration_ms > 15000)';
     }
     whereClause +=

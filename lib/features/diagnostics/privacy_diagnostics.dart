@@ -67,6 +67,17 @@ enum DiagnosticEvent {
   castPhoneSelection,
   castPhoneSelectionFailed,
   castPhoneAligned,
+  castKeepAliveStarted,
+  castKeepAliveFailed,
+  castNativeStop,
+  castBackgrounded,
+  castResumed,
+  castBackgroundAutoNext,
+  searchEndpointCooldown,
+  discoveryNativeFailed,
+  discoveryNativeCooldown,
+  discoveryPublicCooldown,
+  videoPreloadTooShort,
   feedDistinctAuthors,
   discoveryDistinctAuthors,
   feedCacheRefill,
@@ -115,7 +126,7 @@ enum DiagnosticEvent {
   updateCheckFailed,
 }
 
-/// ONLY an event enum and optional aggregate count and duration are accepted. An event
+/// Only an event enum, aggregate count/duration and validated HTTP status are accepted. An event
 /// cannot encode a user-visible item identity, even as a hashed identifier.
 class DiagnosticEntry {
   const DiagnosticEntry({
@@ -123,18 +134,21 @@ class DiagnosticEntry {
     required this.event,
     this.countBucket,
     this.durationBucket,
+    this.httpStatus,
   });
 
   final int elapsedMs;
   final DiagnosticEvent event;
   final String? countBucket;
   final String? durationBucket;
+  final int? httpStatus;
 
   Map<String, Object> toJson() => {
     'elapsed_ms': elapsedMs,
     'event': event.name,
     if (countBucket != null) 'count_bucket': countBucket!,
     if (durationBucket != null) 'duration_bucket': durationBucket!,
+    if (httpStatus != null) 'http_status': httpStatus!,
   };
 }
 
@@ -230,6 +244,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
             recovered.add(DiagnosticEntry(
               elapsedMs: time,
               event: matches.first,
+              httpStatus: validDiagnosticHttpStatus(matches.first, row['http_status']),
               countBucket: const {'zero', 'one_to_four', 'five_to_nineteen',
                 'twenty_plus'}.contains(count) ? count as String : null,
               durationBucket: const {'under_250ms', '250ms_to_1s', '1s_to_3s',
@@ -293,6 +308,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
           'event': e.event.name,
           if (e.countBucket != null) 'count_bucket': e.countBucket,
           if (e.durationBucket != null) 'duration_bucket': e.durationBucket,
+          if (e.httpStatus != null) 'http_status': e.httpStatus,
         }
       ]);
     _writeTail = _writeTail.then((_) async {
@@ -305,7 +321,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
     await _writeTail;
   }
 
-  void record(DiagnosticEvent event, {int? resultCount, int? durationMs}) {
+  void record(DiagnosticEvent event, {int? resultCount, int? durationMs, int? httpStatus}) {
     final now = _clock();
     _prune(now);
     while (_entries.length >= maxEvents) {
@@ -318,6 +334,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
       event: event,
       countBucket: resultCount == null ? null : countBucket(resultCount),
       durationBucket: durationMs == null ? null : durationBucket(durationMs),
+      httpStatus: validDiagnosticHttpStatus(event, httpStatus),
     ));
     _scheduleWrite();
     notifyListeners();
@@ -334,7 +351,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
     }
     return const JsonEncoder.withIndent('  ').convert({
       'format': 'twit_vid_anonymous_diagnostics_v1',
-      'app_version': '0.37.0',
+      'app_version': '0.38.0',
       'window_seconds': 300,
       'elapsed_seconds': ((now - origin).clamp(0, windowMs)) ~/ 1000,
       'event_count': _entries.length,
@@ -373,7 +390,12 @@ class PrivacyDiagnostics extends ChangeNotifier {
   }
 }
 
-/// Convert only numeric HTTP status to a fixed category. No error message,
+int? validDiagnosticHttpStatus(DiagnosticEvent event, Object? status) =>
+    const {DiagnosticEvent.searchHttpAuth, DiagnosticEvent.searchHttpRateLimit,
+      DiagnosticEvent.searchHttpUnavailable, DiagnosticEvent.searchHttpOther}.contains(event) &&
+      status is int && status >= 100 && status <= 599 ? status : null;
+
+/// Record only numeric HTTP status and fixed category. No error message,
 /// request path, account, query or payload may enter the diagnostic journal.
 void recordSearchHttpStatus(int status) {
   final event = switch (status) {
@@ -382,5 +404,5 @@ void recordSearchHttpStatus(int status) {
     500 || 502 || 503 || 504 => DiagnosticEvent.searchHttpUnavailable,
     _ => DiagnosticEvent.searchHttpOther,
   };
-  PrivacyDiagnostics.instance.record(event);
+  PrivacyDiagnostics.instance.record(event, httpStatus: status);
 }
