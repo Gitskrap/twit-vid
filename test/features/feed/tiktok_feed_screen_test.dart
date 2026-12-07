@@ -64,7 +64,7 @@ class MockPlayerPool extends PlayerPoolNotifier {
   @override
   Map<String, PlayerInstance> build() => {};
   @override
-  void warmup(String id, String url, {bool isLandscape = false}) {}
+  void warmup(String id, String url, {bool isLandscape = false, void Function(String)? onShortVideo}) {}
   @override
   void cleanupExcept(Set<String> activeIds) {}
 }

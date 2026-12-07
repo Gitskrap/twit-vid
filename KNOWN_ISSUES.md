@@ -51,3 +51,6 @@ Sur 170 secondes : 28 pages X sans tweet décodé en 19 secondes environ, 1–4 
 ## Rapport v0.37.0 du dernier diagnostic et validation v0.38.0
 
 535 événements en 185 s, réserve 0/49 à la cible, 33/33 avances après dislike, 27 erreurs HTTP génériques, 24 événements de découverte native vide, 24 indisponibilités publiques (y compris cooldown), deux lots manuels sans résultat, quatre vidéos trop courtes. Le rapport ne révèle pas les codes exacts. La nouvelle version doit distinguer vraies réponses vides, erreurs et délais de récupération. Test matériel Cast : ouvrir une vidéo, Home/changer d'app, verrouiller l'écran jusqu'à au moins deux transitions, revenir et vérifier synchronisation/progression ; retirer l'app des récentes et vérifier arrêt récepteur/notification/relais, puis relancer normalement. Vérifier également l'arrêt via l'action système. Un force-stop ou kill système peut empêcher toute notification du Chromecast. Ne pas affirmer que le Cast arrière-plan est validé sans test physique.
+
+
+Validation v0.38.0 : première CI 47898067496 bloquée à l'analyse par une signature de MockPlayerPool.warmup devenue incompatible après ajout du callback onShortVideo. Signature du mock alignée ; aucune modification du lecteur de production. Relancer la CI complète.
