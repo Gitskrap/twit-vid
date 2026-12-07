@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xflow/features/player/verified_video_durations.dart';
 import 'package:xflow/features/player/temporary_playback_failures.dart';
 import 'package:xflow/core/models/tweet.dart';
 import 'package:xflow/core/database/entities.dart';
@@ -17,6 +18,23 @@ Tweet clip(String id, String caption, {
 );
 
 void main() {
+  test('preloaded actual duration keeps strict boundary and can be corrected', () {
+    final durations = VerifiedVideoDurations();
+    expect(durations.isShort('a'), false);
+    expect(durations.update('a', 15000), true);
+    expect(durations.isShort('a'), true);
+    expect(durations.update('a', 15000), false);
+    expect(durations.update('a', 15001), true);
+    expect(durations.isShort('a'), false);
+  });
+  test('cache keeps topical candidates before positive creator fallback', () {
+    final unrelated = clip('unrelated', 'Film #Horror').copyWith(userHandle: '@other');
+    final creator = clip('creator', '');
+    final topical = clip('topical', '#Nature').copyWith(userHandle: '@other');
+    expect(cachedVideosMatchingTopics([unrelated, creator, topical], ['nature'],
+        positiveAuthors: {'creator'}).map((v) => v.id), ['topical', 'creator']);
+  });
+
   test('playback quarantine expires and is not a permanent rejection', () {
     var now = DateTime(2026, 12, 4);
     final failures = TemporaryPlaybackFailures(now: () => now);

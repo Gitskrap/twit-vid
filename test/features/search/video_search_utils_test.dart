@@ -1,9 +1,29 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xflow/core/client/search_endpoint_backoff.dart';
 import 'package:xflow/core/client/twitter_client.dart';
 import 'package:xflow/core/models/tweet.dart';
 import 'package:xflow/features/search/video_search_utils.dart';
 
 void main() {
+  test('search backoff expires without bypassing unavailable operations', () {
+    var now = DateTime(2026, 12, 7);
+    final backoff = SearchEndpointBackoff(now: () => now);
+    const operation = ('path', 'GET');
+    backoff.rejected(operation, 404);
+    expect(backoff.available(operation), false);
+    expect(backoff.available(('path', 'POST')), true);
+    backoff.pause(const Duration(seconds: 30));
+    expect(backoff.coolingDown, true);
+    now = now.add(const Duration(seconds: 30));
+    expect(backoff.coolingDown, false);
+    expect(backoff.available(operation), false);
+    now = now.add(const Duration(minutes: 5));
+    expect(backoff.available(operation), true);
+    backoff.rejected(operation, 400);
+    backoff.reset();
+    expect(backoff.available(operation), true);
+  });
+
   test('three consecutive no-progress pages retire only their lane', () {
     final lane = VideoSearchLane('example', publicSource: false, top: true);
     for (var i = 0; i < 2; i++) {

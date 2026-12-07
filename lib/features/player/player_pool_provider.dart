@@ -49,8 +49,8 @@ class PlayerPoolNotifier extends Notifier<Map<String, PlayerInstance>> {
   void warmup(String id, String url, {bool isLandscape = false, void Function(String)? onShortVideo}) {
     final existing = state[id];
     if (existing != null) {
+      existing.onShortVideo = onShortVideo;
       if (onShortVideo != null) {
-        existing.onShortVideo = onShortVideo;
         if (verifiedVideoDurations.isShort(id)) onShortVideo(id);
       }
       return;

@@ -212,9 +212,15 @@ class PublicXClient {
       if (cursor?.isNotEmpty == true) 'cursor': cursor!,
     }));
     } on PublicXHttpException catch (error) {
-      if (error.status == 503 || error.status == 429) {
+      final delay = switch (error.status) {
+        429 || 503 => const Duration(minutes: 10),
+        404 || 405 || 410 => const Duration(minutes: 5),
+        401 || 403 || 500 || 502 || 504 => const Duration(minutes: 1),
+        _ => null,
+      };
+      if (delay != null) {
         _searchCooldownStatus = error.status;
-        _searchRetryAfter = DateTime.now().add(const Duration(minutes: 10));
+        _searchRetryAfter = DateTime.now().add(delay);
       }
       recordSearchHttpStatus(error.status);
       rethrow;

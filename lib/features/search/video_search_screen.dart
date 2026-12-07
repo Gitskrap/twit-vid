@@ -173,7 +173,9 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
         if (next.isEmpty) break;
         final lane = next.first;
         final handle = RegExp(r'^@([A-Za-z0-9_]{1,15})$').firstMatch(lane.query)?.group(1);
-        if (lane.publicSource && handle == null && PublicXClient.searchCoolingDown) {
+        if ((!lane.publicSource && TwitterClient.nativeSearchCoolingDown) ||
+            (lane.publicSource && handle == null && PublicXClient.searchCoolingDown)) {
+          diagnostics.record(DiagnosticEvent.searchEndpointCooldown);
           lane.exhausted = true;
           _hadSourceFailure = true;
           continue;

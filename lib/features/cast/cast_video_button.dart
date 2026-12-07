@@ -58,6 +58,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
   int _selectionGeneration = 0;
   int _stopGeneration = 0;
   bool _keepAliveRequested = false;
+  bool _lifecycleHandlerInstalled = false;
   bool _inBackground = false;
   Timer? _statusPoll;
   Timer? _disconnectGrace;
@@ -67,6 +68,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     if (_keepAliveRequested) return;
     _keepAliveRequested = true;
     try {
+      _installLifecycleHandler();
       final accepted = await _lifecycleChannel.invokeMethod<bool>('start');
       if (accepted != true) {
         _keepAliveRequested = false;
@@ -79,12 +81,15 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
   }
 
   Future<void> _stopKeepAlive() async {
+    final requested = _keepAliveRequested;
     _keepAliveRequested = false;
     _statusPoll?.cancel();
     _statusPoll = null;
     _disconnectGrace?.cancel();
     _disconnectGrace = null;
-    try { await _lifecycleChannel.invokeMethod<void>('stop'); } catch (_) {}
+    if (requested || _lifecycleHandlerInstalled) {
+      try { await _lifecycleChannel.invokeMethod<void>('stop'); } catch (_) {}
+    }
   }
 
   void _observeLifecycle(AppLifecycle next) {
@@ -143,13 +148,13 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     'https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
   );
 
-  @override
-  String? build() {
+  void _installLifecycleHandler() {
+    if (_lifecycleHandlerInstalled) return;
     _lifecycleChannel.setMethodCallHandler((call) async {
       if (!ref.mounted) return;
       if (call.method == 'nativeStop') {
         PrivacyDiagnostics.instance.record(DiagnosticEvent.castNativeStop);
-        await stop();
+        try { await stop(); } catch (_) {}
       } else if (call.method == 'serviceStarted') {
         PrivacyDiagnostics.instance.record(DiagnosticEvent.castKeepAliveStarted);
       } else if (call.method == 'serviceFailed') {
@@ -157,9 +162,14 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
         PrivacyDiagnostics.instance.record(DiagnosticEvent.castKeepAliveFailed);
       }
     });
+    _lifecycleHandlerInstalled = true;
+  }
+
+  @override
+  String? build() {
     ref.listen(lifecycleProvider, (_, next) => _observeLifecycle(next));
     ref.onDispose(() {
-      _lifecycleChannel.setMethodCallHandler(null);
+      if (_lifecycleHandlerInstalled) _lifecycleChannel.setMethodCallHandler(null);
       _statusPoll?.cancel();
       _disconnectGrace?.cancel();
       unawaited(_stopKeepAlive());
@@ -189,7 +199,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
           if (!ref.mounted || _stoppedByUser || _loading ||
               GoogleCastSessionManager.instance.hasConnectedSession) return;
           PrivacyDiagnostics.instance.record(DiagnosticEvent.castDisconnected);
-          unawaited(stop());
+          unawaited(stop().catchError((Object _) {}));
         });
       }
     });
@@ -266,7 +276,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     } finally {
       _loading = false;
       if (!succeeded && !wasActive && !automatic && stopGeneration == _stopGeneration) {
-        await stop();
+        try { await stop(); } catch (_) {}
       }
       if (ref.mounted) unawaited(_drainSelection());
     }
@@ -515,11 +525,14 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     try {
       await GoogleCastSessionManager.instance.endSessionAndStopCasting();
     } finally {
-      state = null;
+      if (ref.mounted) state = null;
       final proxy = _proxy;
       _proxy = null;
-      if (proxy != null) await proxy.close();
-      await _stopKeepAlive();
+      try {
+        if (proxy != null) await proxy.close();
+      } finally {
+        await _stopKeepAlive();
+      }
     }
   }
 }

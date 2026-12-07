@@ -1,4 +1,5 @@
 import '../../core/models/tweet.dart';
+import '../../core/models/local_video_reaction.dart';
 import 'local_recommendation_profile.dart';
 import '../player/temporary_playback_failures.dart';
 import '../player/verified_video_durations.dart';
@@ -51,26 +52,49 @@ String _stableMediaPath(String url) {
   return url.split(RegExp(r'[?#]')).first;
 }
 
-/// Only used for the on-device fallback when there are no local creator
-/// subscriptions. Do not fill the personalized home with arbitrary cached
-/// content from past searches.
+/// Positive creator affinity is a fallback signal independent of captions.
+/// Keep exact dislike, topic blacklist and duration filters at the caller.
+Set<String> positiveDiscoveryAuthors(Map<String, LocalVideoReaction> reactions, Iterable<Tweet> watched) {
+  String handle(String value) => value.replaceFirst('@', '').toLowerCase();
+  final positive = <String>{for (final r in reactions.values) if (r.value == 1) handle(r.author)};
+  final counts = <String, int>{};
+  for (final video in watched) {
+    final author = handle(video.userHandle);
+    final seconds = video.watchedSeconds ?? 0;
+    final duration = video.durationMs ?? 0;
+    if (seconds < 7) continue;
+    counts[author] = (counts[author] ?? 0) + 1;
+    if (duration > 0 && seconds * 1000 / duration >= .4) positive.add(author);
+  }
+  positive.addAll(counts.entries.where((e) => e.value >= 2).map((e) => e.key));
+  return positive.where((h) => RegExp(r'^[a-z0-9_]{1,15}$').hasMatch(h)).toSet();
+}
+
+/// Cache fallback only admits a matching topic or positively signaled creator.
+/// Topic matches remain first; no unrelated arbitrary cached content.
 List<Tweet> cachedVideosMatchingTopics(
   Iterable<Tweet> candidates,
-  Iterable<String> personalizedTopics,
-) {
+  Iterable<String> personalizedTopics, {
+  Set<String> positiveAuthors = const <String>{},
+}) {
   final topics = personalizedTopics
       .map((topic) => topic.replaceFirst(RegExp(r'^#+'), '').toLowerCase())
       .where((topic) => topic.length >= 2)
       .toSet();
-  if (topics.isEmpty) return const <Tweet>[];
-
-  return candidates.where((video) {
-    if (!video.isVideo || video.mediaUrls.isEmpty ||
-        (video.durationMs != null && video.durationMs! <= 15000)) return false;
-    final matches = captionHashtags(video.text);
-    matches.addAll(captionKeywords(video.text));
-    return matches.intersection(topics).isNotEmpty;
-  }).toList();
+  if (topics.isEmpty && positiveAuthors.isEmpty) return const <Tweet>[];
+  final topical = <Tweet>[];
+  final creator = <Tweet>[];
+  for (final video in candidates) {
+    if (!video.isVideo || video.mediaUrls.isEmpty || verifiedVideoDurations.isShort(video.id) ||
+        (video.durationMs != null && video.durationMs! <= 15000)) continue;
+    final matches = captionHashtags(video.text)..addAll(captionKeywords(video.text));
+    if (matches.intersection(topics).isNotEmpty) {
+      topical.add(video);
+    } else if (positiveAuthors.contains(video.userHandle.replaceFirst('@', '').toLowerCase())) {
+      creator.add(video);
+    }
+  }
+  return [...topical, ...creator];
 }
 
 /// Checks a UI transition by IDs only in memory. No ID is exported by the

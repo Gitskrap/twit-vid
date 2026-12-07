@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'twitter_account.dart';
+import 'search_endpoint_backoff.dart';
 import '../models/tweet.dart';
 import '../database/entities.dart';
 import '../database/repository.dart';
@@ -46,6 +47,23 @@ class TwitterClient {
   static int _subscriptionChunkIndex = 0;
   static String? _lastSubscribedQuery;
   static (String, String)? _workingSearchOperation;
+  static final _searchBackoff = SearchEndpointBackoff();
+  static String? _searchAccountId;
+
+  static void _checkSearchAccount() {
+    final current = TwitterAccount.currentAccount?.id;
+    if (current != _searchAccountId) {
+      _searchAccountId = current;
+      _searchBackoff.reset();
+      _workingSearchOperation = null;
+      _cursorOperations.clear();
+    }
+  }
+
+  static bool get nativeSearchCoolingDown {
+    _checkSearchAccount();
+    return _searchBackoff.coolingDown || _rateLimitResetTime?.isAfter(DateTime.now()) == true;
+  }
   // Bind continuation cursors to their originating operation in memory.
   static final _cursorOperations = <(String, String, String), (String, String)>{};
 
@@ -538,6 +556,14 @@ class TwitterClient {
     bool reportErrors = false,
     bool interactive = false,
   }) async {
+    _checkSearchAccount();
+    if (nativeSearchCoolingDown) {
+      if (reportErrors) {
+        PrivacyDiagnostics.instance.record(DiagnosticEvent.searchEndpointCooldown);
+        throw StateError('Recherche X temporairement en attente.');
+      }
+      return TweetResponse(tweets: []);
+    }
     String finalQuery = query ?? "";
 
     // Always exclude replies from feed discovery/trending queries to avoid duplicates and noise
@@ -607,11 +633,20 @@ class TwitterClient {
       final cursorOperation = cursor == null ? null : _cursorOperations[(finalQuery, product, cursor)];
       final preferred = cursorOperation ?? _workingSearchOperation;
       final attempts = <(String, String)>[
-        if (preferred != null) preferred,
+        if (preferred != null && _searchBackoff.available(preferred)) preferred,
         for (final path in operationPaths)
           for (final method in const ['GET', 'POST'])
-            if (cursorOperation == null && (path, method) != preferred) (path, method),
+            if (cursorOperation == null && (path, method) != preferred &&
+                _searchBackoff.available((path, method))) (path, method),
       ];
+      if (attempts.isEmpty) {
+        if (cursorOperation == null) _searchBackoff.pause(const Duration(seconds: 20));
+        if (reportErrors) {
+          PrivacyDiagnostics.instance.record(DiagnosticEvent.searchEndpointCooldown);
+          throw StateError('Aucune opération X disponible pour cette page.');
+        }
+        return TweetResponse(tweets: []);
+      }
       final budget = Duration(seconds: timeoutSeconds);
       final clock = Stopwatch()..start();
       int? lastStatus;
@@ -668,6 +703,7 @@ class TwitterClient {
             return TweetResponse(tweets: []);
           }
           if (lastStatus == 401 || lastStatus == 403) {
+            _searchBackoff.pause(const Duration(minutes: 1));
             if (reportErrors) {
               throw StateError('Accès à la recherche X refusé '
                   '(HTTP $lastStatus). Reconnecte ton compte X.');
@@ -676,7 +712,9 @@ class TwitterClient {
           }
           if (lastStatus == 400 ||
               lastStatus == 404 ||
-              lastStatus == 405) {
+              lastStatus == 405 || lastStatus == 410 || lastStatus == 422) {
+            _searchBackoff.rejected((path, method), lastStatus);
+            if (_workingSearchOperation == (path, method)) _workingSearchOperation = null;
             // GET has become unsupported in some clients; try POST and
             // other operation IDs before declaring the search unavailable.
             AppLogger.log('SearchTimeline $method $path HTTP $lastStatus '
@@ -684,6 +722,7 @@ class TwitterClient {
             continue;
           }
           if (lastStatus != 200) {
+            if (lastStatus >= 500) _searchBackoff.pause(const Duration(seconds: 45));
             if (reportErrors) {
               throw StateError('La recherche X a échoué '
                   '(HTTP $lastStatus).');
@@ -740,6 +779,7 @@ class TwitterClient {
             if (reportErrors) PrivacyDiagnostics.instance.record(DiagnosticEvent.searchOperationEmptyFallback);
             continue;
           }
+          _searchBackoff.succeeded((path, method));
           if (parsed.tweets.isNotEmpty) _workingSearchOperation = (path, method);
           rememberCursor(parsed, (path, method));
           return parsed;
@@ -749,6 +789,7 @@ class TwitterClient {
         rememberCursor(firstEmpty, firstEmptyOperation);
         return firstEmpty;
       }
+      if (cursor == null) _searchBackoff.pause(const Duration(seconds: 30));
       if (reportErrors) {
         throw StateError('La recherche X est indisponible : ses identifiants '
             'GraphQL ne répondent plus (dernier code HTTP ' +

@@ -143,6 +143,7 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
       final index = feed?.tweets.indexWhere((v) => v.id == id) ?? -1;
       // Never remove the playing or earlier page: indices must stay stable.
       if (index <= _currentIndex) return;
+      // This method only removes from the queue; no reaction is recorded.
       ref.read(feedNotifierProvider.notifier).hideDislikedVideo(id);
       _maintainReserve();
     });
