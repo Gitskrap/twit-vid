@@ -124,3 +124,6 @@ Ne pas tronquer arbitrairement une requête à trois mots. Garder la recherche e
 
 
 - v0.37.0: retire search lanes after three consecutive no-progress pages; preserve explicit hashtag syntax and cursor ownership. Decoder tests must use synthetic timelines. Diagnostics may record bounded counts and enum events, never raw payloads or identifiers. Playback quarantine is temporary and must not modify likes or favorites. Retain the 30-video diagnostic target even if refills start sooner.
+
+
+- v0.38.0: preserve the current visual design. Casting may continue on Home, app switching and screen lock, but explicit Cast stop or removal from recent apps must request receiver stop and release service/proxy. Keep stopCastingOnAppTerminated enabled. No boot or sticky restart. Do not promise receiver STOP on force-stop/process death. Never clear X rate-limit cooldown on normal app resume. HTTP diagnostics may include only validated integer status codes on HTTP events. Early duration rejection must not shift the active page or create a dislike. Preserve existing favorites.

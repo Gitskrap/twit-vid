@@ -46,3 +46,8 @@ searchQueryWords : nombre de mots (bucket uniquement) ; searchQueryBroadened : d
 ## Évolution v0.37.0
 
 `searchLaneNoProgress` : abandon après trois pages consécutives sans ajout. `searchTimelineInstructions`, `searchTimelineTweetCandidates`, `searchTimelineDecodeRejected` : nombres bucketés d'instructions, candidats et résultats non décodés. `searchTimelineCursorOnly` : aucun tweet décodé avec curseur bas. `searchOperationEmptyFallback` : essai d'une autre opération après première page vide. `videoTemporaryQuarantine` : échec définitif ajouté à la quarantaine en mémoire. Aucun terme, curseur, ID, URL ni corps HTTP dans le JSON.
+
+
+## Évolution v0.38.0
+
+Les quatre catégories searchHttp* peuvent contenir `http_status` (entier 100–599 uniquement) ; aucune URL, corps, jeton, requête ni identifiant. `searchEndpointCooldown`, `discoveryNativeCooldown`, `discoveryPublicCooldown` distinguent les requêtes non envoyées, `discoveryNativeFailed` les échecs réels. `castKeepAliveStarted` indique la promotion effective du service ; `castKeepAliveFailed` un échec, `castBackgrounded`, `castResumed`, `castBackgroundAutoNext`, `castNativeStop` les transitions anonymes. `videoPreloadTooShort` indique une durée réelle courte détectée par un lecteur préchargé. L'export garde le format v1 avec un champ optionnel validé. Les codes HTTP ne permettent pas seuls d'identifier la cause d'une indisponibilité.

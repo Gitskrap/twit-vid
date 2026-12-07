@@ -66,3 +66,8 @@ L'élargissement concerne les recherches manuelles, pas les sujets du profil de 
 ## Évolution v0.37.0
 
 Préremplissage sous 40, cible de diagnostic 30 inchangée. Jusqu'à 600 candidats locaux (découvertes) et quatre profils de repli ; pénalité de répétition 5 par occurrence dans les dix dernières positions, +10 pour répétition adjacente. Les résultats restent soumis aux filtres de durée, feedback et blacklist ; diversité dépendante du stock disponible. Les curseurs de découverte sont réinitialisés lors du changement de source. L'indisponibilité publique ne doit pas bloquer les autres sujets X.
+
+
+## Évolution v0.38.0
+
+Repli local : jusqu'à 800 candidats pour la découverte, sujets en priorité puis affinité auteur positive (like explicite, au moins 40 % d'une vidéo regardée avec 7 s minimum, ou deux vidéos regardées de façon significative). Toujours exclure blacklist, dislikes, déjà vus, doublons, vidéos courtes et quarantaine. Préférer les auteurs absents des 20 derniers éléments de file dans la rotation de profils. Les profils ayant un nouveau curseur sont éligibles après 90 s, sinon 5 min ; lots espacés de 12 s. Ne pas solliciter les endpoints de recherche pendant leur cooldown. La cible de réserve reste 30, déclenchement sous 40. Aucun stock infini garanti lorsque les sources sont indisponibles.

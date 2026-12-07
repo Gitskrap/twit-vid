@@ -24,12 +24,14 @@ class CastKeepAliveService : Service() {
         private const val NOTIFICATION_ID = 3801
         private const val ACTION_STOP = "fr.twittervideo.client.STOP_CAST"
         var requested = false
+        var ownsCast = false
         var running = false
             private set
         var listener: ((String) -> Unit)? = null
 
         fun endOwnedSession(context: Context) {
-            if (!requested && !running) return
+            if (!ownsCast) return
+            ownsCast = false
             requested = false
             try {
                 CastContext.getSharedInstance(context).sessionManager.endCurrentSession(true)
@@ -37,7 +39,7 @@ class CastKeepAliveService : Service() {
                 // A disconnected receiver or a force-stopped process may
                 // prevent delivery; the local proxy will still be closed.
             }
-            listener?.invoke("nativeStop")
+            try { listener?.invoke("nativeStop") } catch (_: Exception) {}
             context.stopService(Intent(context, CastKeepAliveService::class.java))
         }
     }
@@ -73,10 +75,10 @@ class CastKeepAliveService : Service() {
                 }
             }
             running = true
-            listener?.invoke("serviceStarted")
+            try { listener?.invoke("serviceStarted") } catch (_: Exception) {}
         } catch (_: Exception) {
             requested = false
-            listener?.invoke("serviceFailed")
+            try { listener?.invoke("serviceFailed") } catch (_: Exception) {}
             stopSelf()
         }
         return START_NOT_STICKY

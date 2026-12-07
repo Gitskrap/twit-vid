@@ -51,3 +51,6 @@ v0.35.0 : CI [46964815267](https://github.com/Gitskrap/twit-vid/actions/runs/469
 
 
 v0.36.0 : CI [46969975820](https://github.com/Gitskrap/twit-vid/actions/runs/46969975820) réussie, APK et SHA-256 vérifiés. v0.37.0 : nouveaux tests dans video_search_utils_test.dart et fresh_video_queue_test.dart, déjà inclus dans la CI ; vérifier la publication des deux assets.
+
+
+v0.37.0 : CI [47386077942](https://github.com/Gitskrap/twit-vid/actions/runs/47386077942) réussie, APK et SHA-256 présents. v0.38.0 : tests de cooldown, cache positif, durée préchargée, codes HTTP dans les suites existantes. Vérifier analyse, tests, compilation Kotlin et publication des deux assets ; Cast arrière-plan et retrait des récentes exigent un test Android/Chromecast réel.

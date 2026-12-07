@@ -287,8 +287,10 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     _castSessionIds.clear();
     _mediaSubscription?.cancel();
     _mediaSubscription = null;
+    final generation = _stopGeneration;
     await _startKeepAlive();
     try {
+      if (_stoppedByUser || generation != _stopGeneration) throw StateError('Cast arrêté.');
       await _cast(device, testVideo, tweetId: null);
     } catch (_) {
       await stop();
@@ -452,8 +454,9 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
       _proxy = proxy;
       try {
         castUrl = await proxy.start(videoUrl);
+        await ensureNotStopped();
       } catch (_) {
-        _proxy = null;
+        if (identical(_proxy, proxy)) _proxy = null;
         await proxy.close();
         rethrow;
       }

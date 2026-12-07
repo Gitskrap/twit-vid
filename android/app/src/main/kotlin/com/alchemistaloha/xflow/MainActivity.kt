@@ -27,7 +27,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         // Home, lock and activity recreation are not explicit closure.
-        if (isFinishing && !isChangingConfigurations && CastKeepAliveService.requested) {
+        if (isFinishing && !isChangingConfigurations && CastKeepAliveService.ownsCast) {
             CastKeepAliveService.endOwnedSession(this)
         }
         castLifecycleChannel = null
@@ -84,6 +84,7 @@ class MainActivity : FlutterFragmentActivity() {
                 when (call.method) {
                     "start" -> {
                         try {
+                            CastKeepAliveService.ownsCast = true
                             CastKeepAliveService.requested = true
                             val intent = Intent(this, CastKeepAliveService::class.java)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
@@ -95,6 +96,7 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }
                     "stop" -> {
+                        CastKeepAliveService.ownsCast = false
                         CastKeepAliveService.requested = false
                         stopService(Intent(this, CastKeepAliveService::class.java))
                         result.success(null)

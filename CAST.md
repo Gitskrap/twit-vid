@@ -38,3 +38,8 @@ Checklist matérielle :
 - Tester réseau Wi-Fi instable et variantes MP4, volume physique et sortie du Cast.
 
 État : les diagnostics v0.32.0 rapportaient 10 lancements réussis et 13 commandes seek sans erreur, mais aucun enchaînement naturel concluant. Rester prudent : [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
+
+## Cycle de vie Android v0.38.0
+
+Service natif `CastKeepAliveService` de type mediaPlayback, démarrage exclusivement à la demande du Cast et notification système. Un partial wake lock soutient le relais local pendant la session, libéré à l'arrêt ; ni écran allumé ni redémarrage automatique du service. Le canal cast_lifecycle transmet serviceStarted/serviceFailed/nativeStop à Dart. `onTaskRemoved` et activité explicitement terminée demandent au SDK `endCurrentSession(true)` ; le bouton Arrêter le Cast ferme la session et le service. `stopCastingOnAppTerminated: true` est conservé. Pas d'arrêt sur paused/hidden, grâce de huit secondes sur déconnexion transitoire, vérification du statut de fin par stream/poll et à la reprise ; jeton de génération empêche le chargement tardif après stop. La synchronisation du fil d'accueil est restaurée à la reprise. La vidéo transite toujours via le relais du téléphone ; impossible de garantir la continuité après destruction du moteur, perte de réseau, restrictions constructeur ou force-stop. Ne pas contourner les règles Android. Tester sur Pixel et Chromecast réels avant de déclarer validé. Références : https://developer.android.com/develop/background-work/services/fgs/service-types ; https://developers.google.com/android/reference/com/google/android/gms/cast/framework/SessionManager .
