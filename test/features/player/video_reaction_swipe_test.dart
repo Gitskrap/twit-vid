@@ -28,6 +28,9 @@ void main() {
     await render(false);
     await tester.timedDrag(find.byType(VideoReactionSwipe), const Offset(-160, 0), const Duration(milliseconds: 300));
     expect(reactions, isEmpty);
+    await render(true);
+    await tester.timedDrag(find.byType(VideoReactionSwipe), const Offset(-160, 0), const Duration(milliseconds: 300));
+    expect(reactions, [VideoSwipeReaction.dislike], reason: 'a real release after cancellation still reacts');
   });
   testWidgets('slider retains horizontal seek gestures', (tester) async {
     final reactions = <VideoSwipeReaction>[];

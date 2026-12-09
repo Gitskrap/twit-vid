@@ -24,10 +24,28 @@ class VideoReactionSwipe extends StatefulWidget {
 class _VideoReactionSwipeState extends State<VideoReactionSwipe> {
   double _dx = 0;
   bool _tracking = false;
+  bool _released = false;
+  int? _pointer;
+  VideoSwipeReaction? _pendingReaction;
+  final _pressedPointers = <int>{};
 
   void _reset() {
     _dx = 0;
     _tracking = false;
+    _released = false;
+    _pointer = null;
+    _pendingReaction = null;
+  }
+
+  // A recognized drag is not enough: Flutter can invoke onDragEnd on
+  // PointerCancelEvent. Commit only when BOTH the recognizer accepts the
+  // distance AND the raw pointer is actually released. These callbacks
+  // may arrive in either order during dispatch of the same PointerUpEvent.
+  void _commitIfReleased() {
+    final reaction = _pendingReaction;
+    if (!_released || reaction == null) return;
+    _reset();
+    if (mounted && widget.enabled) widget.onReaction(reaction);
   }
 
   @override
@@ -38,30 +56,47 @@ class _VideoReactionSwipeState extends State<VideoReactionSwipe> {
 
   @override
   Widget build(BuildContext context) => Listener(
-    // Flutter may finish an accepted drag via onDragEnd even on a raw
-    // PointerCancelEvent. Clear tracking before gesture-arena dispatch.
-    onPointerCancel: (_) => _reset(),
-    child: GestureDetector(
     behavior: HitTestBehavior.translucent,
-    dragStartBehavior: DragStartBehavior.down,
-    onHorizontalDragStart: widget.enabled ? (_) {
-      _dx = 0;
-      _tracking = true;
-    } : null,
-    onHorizontalDragUpdate: widget.enabled ? (details) {
-      if (_tracking) _dx += details.delta.dx;
-    } : null,
-    onHorizontalDragCancel: widget.enabled ? _reset : null,
-    onHorizontalDragEnd: widget.enabled ? (_) {
-      final distance = _dx;
-      final accepted = _tracking && distance.abs() >= 60;
+    onPointerDown: (event) {
+      _pressedPointers.add(event.pointer);
       _reset();
-      if (accepted && widget.enabled) {
-        widget.onReaction(distance > 0
-            ? VideoSwipeReaction.like : VideoSwipeReaction.dislike);
+      if (widget.enabled && _pressedPointers.length == 1) {
+        _pointer = event.pointer;
       }
-    } : null,
-    child: widget.child,
+    },
+    onPointerUp: (event) {
+      _pressedPointers.remove(event.pointer);
+      if (_pointer != event.pointer) return;
+      _released = true;
+      _commitIfReleased();
+    },
+    onPointerCancel: (event) {
+      _pressedPointers.remove(event.pointer);
+      if (_pointer == event.pointer) _reset();
+    },
+    child: GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      dragStartBehavior: DragStartBehavior.down,
+      onHorizontalDragStart: widget.enabled ? (_) {
+        _dx = 0;
+        _tracking = _pointer != null;
+      } : null,
+      onHorizontalDragUpdate: widget.enabled ? (details) {
+        if (_tracking) _dx += details.delta.dx;
+      } : null,
+      onHorizontalDragCancel: widget.enabled ? _reset : null,
+      onHorizontalDragEnd: widget.enabled ? (_) {
+        final distance = _dx;
+        if (!_tracking || _pointer == null || distance.abs() < 60) {
+          _reset();
+          return;
+        }
+        _tracking = false;
+        _pendingReaction = distance > 0
+            ? VideoSwipeReaction.like : VideoSwipeReaction.dislike;
+        _commitIfReleased();
+      } : null,
+      child: widget.child,
     ),
   );
 }

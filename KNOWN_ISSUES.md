@@ -57,3 +57,6 @@ Validation v0.38.0 : première CI 47898067496 bloquée à l'analyse par une sign
 
 
 CI v0.39.0 (48285495301) : analyse réussie, 133 tests réussis, un échec sur l'annulation d'un drag horizontal déjà accepté. Flutter peut appeler onDragEnd lors d'un PointerCancelEvent. Listener externe remet le suivi à zéro avant propagation au recognizer. Test de non-régression conservé et assertion ajoutée immédiatement après cancel. La CI doit confirmer le correctif avant publication.
+
+
+CI 48287171866 : même échec (133/134). Le Listener externe reçoit l'annulation après le callback onDragEnd ; réinitialiser seulement lors de l'annulation ne suffit donc pas. Nouveau contrat : une réaction n'est validée que lorsque le recognizer confirme la distance et qu'un PointerUpEvent du même doigt est reçu, indépendamment de l'ordre des callbacks. Annulation et multitouch invalident le geste, sans supprimer le test. Vérifier également qu'un vrai swipe après annulation fonctionne.
