@@ -27,7 +27,7 @@ void main() {
     recorder.record(DiagnosticEvent.searchStarted);
     expect(recorder.isRecording, true);
     expect(report()['event_count'], 1);
-    expect(report()['app_version'], '0.39.0');
+    expect(report()['app_version'], '0.40.0');
   });
 
   test('exports up to seven days using relative timestamps', () {
