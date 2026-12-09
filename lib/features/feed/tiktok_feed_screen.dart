@@ -401,6 +401,10 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
                   isVisible: index == _currentIndex && isScreenActive,
                   onLikeAdvance: () {
                     if (!mounted || index != _currentIndex) return;
+                    final live = ref.read(feedNotifierProvider).value?.tweets ?? const <Tweet>[];
+                    if (index >= live.length || live[index].id != tweets[index].id) return;
+                    _advanceTimer?.cancel();
+                    _pendingAdvanceId = null;
                     _requestAdvance(tweets[index].id, 0);
                   },
                   onDislike: () {

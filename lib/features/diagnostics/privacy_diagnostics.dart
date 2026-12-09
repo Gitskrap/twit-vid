@@ -292,7 +292,8 @@ class PrivacyDiagnostics extends ChangeNotifier {
       if (meta['migrated'] != 1) {
         final prefs = await SharedPreferences.getInstance();
         final raw = prefs.getString(_legacyKey);
-        final data = raw == null ? null : jsonDecode(raw);
+        Object? data;
+        try { if (raw != null) data = jsonDecode(raw); } catch (_) {}
         if (data is List) {
           for (final row in data) {
             if (row is! Map) continue;
@@ -339,7 +340,9 @@ class PrivacyDiagnostics extends ChangeNotifier {
 
   void _trim() {
     while (_entries.length > _eventLimit) { _discardFirst(capacity: true); }
-    _pending.removeWhere((e) => e.sequence <= _discardThrough);
+    while (_pending.isNotEmpty && _pending.first.sequence <= _discardThrough) {
+      _pending.removeFirst();
+    }
   }
 
   bool _prune(int now) {
@@ -382,7 +385,9 @@ class PrivacyDiagnostics extends ChangeNotifier {
           batch.insert('meta', {'k':'dropped','v':dropped}, conflictAlgorithm: ConflictAlgorithm.replace);
           await batch.commit(noResult: true);
         });
-        _pending.removeWhere((e) => e.sequence <= sequence);
+        while (_pending.isNotEmpty && _pending.first.sequence <= sequence) {
+          _pending.removeFirst();
+        }
       } catch (_) {
         // Retain pending events in memory for the next batched flush.
       }

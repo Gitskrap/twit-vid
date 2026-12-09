@@ -57,7 +57,14 @@ class _UserMediaFeedScreenState extends ConsumerState<UserMediaFeedScreen> {
       if (!mounted || index != _currentIndex || !_pageController.hasClients) return;
       videos = ref.read(userMediaNotifierProvider(widget.screenName)).value?.tweets ?? const <Tweet>[];
     }
-    if (index + 1 < videos.length && videos[index].id == id) _pageController.jumpToPage(index + 1);
+    if (index + 1 < videos.length && videos[index].id == id) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || index != _currentIndex || !_pageController.hasClients) return;
+        final latest = ref.read(userMediaNotifierProvider(widget.screenName)).value?.tweets ?? const <Tweet>[];
+        if (index + 1 < latest.length && latest[index].id == id) _pageController.jumpToPage(index + 1);
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
   }
 
   void _handleScroll() {

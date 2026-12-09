@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 
 enum VideoSwipeReaction { like, dislike }
 
@@ -38,6 +39,7 @@ class _VideoReactionSwipeState extends State<VideoReactionSwipe> {
   @override
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.translucent,
+    dragStartBehavior: DragStartBehavior.down,
     onHorizontalDragStart: widget.enabled ? (_) {
       _dx = 0;
       _tracking = true;

@@ -119,6 +119,24 @@ void main() {
     }
   });
 
+  test('legacy journal is migrated once without exposing absolute timestamps', () async {
+    SharedPreferences.setMockInitialValues({
+      'anonymous_diagnostic_rolling_v1': jsonEncode([
+        {'t': now - 1000, 'event': 'videoLiked'},
+        {'t': now - 500, 'event': 'searchHttpOther', 'http_status': 404},
+      ]),
+    });
+    await recorder.initialize();
+    expect(recorder.eventCount, 2);
+    expect(report()['timeline'][1]['http_status'], 404);
+    expect(recorder.snapshot().contains((now - 1000).toString()), false);
+    final restarted = PrivacyDiagnostics.forTest(() => now, storagePath: storagePath, eventLimit: 20);
+    try {
+      await restarted.initialize();
+      expect(restarted.eventCount, 2);
+    } finally { restarted.dispose(); }
+  });
+
   test('events older than five minutes survive restart and export', () async {
     SharedPreferences.setMockInitialValues({});
     await recorder.initialize();
