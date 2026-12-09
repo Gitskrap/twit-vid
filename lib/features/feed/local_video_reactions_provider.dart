@@ -50,7 +50,12 @@ class LocalVideoReactionsNotifier
     } catch (_) {
       // Restore the previous value on a local database failure.
       if (ref.mounted) {
-        state = AsyncData(Map<String, LocalVideoReaction>.unmodifiable(previous));
+        final current = Map<String, LocalVideoReaction>.from(state.value ?? const {});
+        if ((current[tweet.id]?.value ?? 0) == value) {
+          final old = previous[tweet.id];
+          if (old == null) { current.remove(tweet.id); } else { current[tweet.id] = old; }
+          state = AsyncData(Map<String, LocalVideoReaction>.unmodifiable(current));
+        }
       }
       rethrow;
     }
@@ -63,6 +68,10 @@ class LocalVideoReactionsNotifier
     final previous = state.value?[tweet.id]?.value;
     return _save(tweet, previous == reaction ? 0 : reaction);
   }
+
+  /// Explicit positive gesture: unlike the heart toggle, keep an existing like.
+  Future<void> like(Tweet tweet) => state.value?[tweet.id]?.value == 1
+      ? Future<void>.value() : _save(tweet, 1);
 
   /// A dislike is a strong rejection, never an accidental toggle back to
   /// neutral on repeated taps. The caller can immediately hide the video.

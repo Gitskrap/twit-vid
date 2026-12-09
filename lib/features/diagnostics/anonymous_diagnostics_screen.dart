@@ -84,7 +84,7 @@ class _AnonymousDiagnosticsScreenState extends State<AnonymousDiagnosticsScreen>
           const SizedBox(height: 12),
           const Text(
             'Les événements techniques sont enregistrés automatiquement. '
-            'Chaque export contient les cinq dernières minutes, '
+            'Chaque export contient le journal disponible (jusqu’à 7 jours et 100 000 événements), '
             'puis efface les événements sauvegardés. Les nouveaux événements '
             'continuent d’être enregistrés automatiquement.',
             textAlign: TextAlign.center,
@@ -97,11 +97,15 @@ class _AnonymousDiagnosticsScreenState extends State<AnonymousDiagnosticsScreen>
             onPressed: _sharing ? null : _share,
             icon: const Icon(Icons.download),
             label: Text(_sharing ? 'Téléchargement…' :
-                'Télécharger les 5 dernières minutes'),
+                'Télécharger le diagnostic'),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: _sharing ? null : () => setState(() => _preview = _diagnostics.snapshot()),
+            onPressed: _sharing ? null : () {
+              final report = _diagnostics.snapshot();
+              setState(() => _preview = report.length > 30000
+                  ? '${report.substring(0, 30000)}\n\n… Aperçu tronqué ; le téléchargement contient le rapport complet.' : report);
+            },
             icon: const Icon(Icons.visibility_outlined),
             label: const Text('Afficher le rapport actuel'),
           ),
@@ -128,7 +132,7 @@ class _AnonymousDiagnosticsScreenState extends State<AnonymousDiagnosticsScreen>
               'Aucun identifiant de vidéo, compte, abonnement, hashtag, '
               'mot-clé, URL, contenu, erreur brute, cookie ou donnée de connexion.\n\n'
               'Le rapport ne contient que des événements techniques, '
-              'des délais relatifs et des quantités regroupées. '
+              'des délais relatifs, des codes HTTP et des quantités regroupées. '
               'Aucun envoi automatique. Les événements récents sont conservés '
               'localement, y compris après un redémarrage.',
             ),

@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
 
 /// A deliberately closed vocabulary: callers cannot pass video IDs, account
 /// names, URLs, hashtags, query text, exception messages or other strings.
@@ -26,6 +27,8 @@ enum DiagnosticEvent {
   videoAdvanced,
   videoDisliked,
   videoLiked,
+  videoSwipeLike,
+  videoSwipeDislike,
   dislikeAdvanceRequested,
   dislikeAdvanceConfirmed,
   dislikeAdvanceNoNext,
@@ -131,6 +134,7 @@ enum DiagnosticEvent {
 class DiagnosticEntry {
   const DiagnosticEntry({
     required this.elapsedMs,
+    this.sequence = 0,
     required this.event,
     this.countBucket,
     this.durationBucket,
@@ -138,6 +142,7 @@ class DiagnosticEntry {
   });
 
   final int elapsedMs;
+  final int sequence;
   final DiagnosticEvent event;
   final String? countBucket;
   final String? durationBucket;
@@ -170,177 +175,237 @@ String durationBucket(int ms) {
 /// Rolling local-only journal. The private storage uses timestamps to
 /// recover recent events after a restart; exports contain relative time only.
 class PrivacyDiagnostics extends ChangeNotifier {
-  PrivacyDiagnostics._({int Function()? clock})
+  PrivacyDiagnostics._({int Function()? clock, String? storagePath, int? eventLimit})
       : _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch),
+        _storagePath = storagePath,
+        _eventLimit = eventLimit ?? maxEvents,
         _startedAt = (clock ?? (() => DateTime.now().millisecondsSinceEpoch))();
 
   static final PrivacyDiagnostics instance = PrivacyDiagnostics._();
 
   @visibleForTesting
-  factory PrivacyDiagnostics.forTest(int Function() clock) =>
-      PrivacyDiagnostics._(clock: clock);
+  factory PrivacyDiagnostics.forTest(int Function() clock, {String? storagePath, int? eventLimit}) =>
+      PrivacyDiagnostics._(clock: clock, storagePath: storagePath, eventLimit: eventLimit);
 
-  static const int maxEvents = 4000;
-  static const int windowMs = 5 * 60 * 1000;
-  static const _storageKey = 'anonymous_diagnostic_rolling_v1';
+  static const int maxEvents = 100000;
+  static const int windowMs = 7 * 24 * 60 * 60 * 1000;
+  static const _legacyKey = 'anonymous_diagnostic_rolling_v1';
   final int Function() _clock;
+  final String? _storagePath;
+  final int _eventLimit;
   int _startedAt;
+  int _sequence = 0;
+  int _discardThrough = 0;
+  int _dropped = 0;
   final _entries = ListQueue<DiagnosticEntry>();
-  final _evictions = ListQueue<int>();
-  SharedPreferences? _prefs;
+  final _pending = ListQueue<DiagnosticEntry>();
+  Database? _db;
   Timer? _maintenance;
   Timer? _pendingWrite;
   Future<void> _writeTail = Future<void>.value();
+  bool _exporting = false;
+  bool _disposed = false;
 
-  /// Capture exactly the entries included in the JSON. Entries arriving
-  /// while Android saves the file belong to the next export.
+  /// Save a snapshot, then delete only the entries present in that snapshot.
+  /// Events arriving during Android export remain for the next download.
   Future<String> downloadAndClear(Future<String> Function(String) save) async {
-    _prune(_clock());
-    final exported = _entries.toSet();
-    final evictionCount = _evictions.length;
-    final capturedAt = _clock();
-    final report = snapshot();
-    final location = await save(report);
-    _entries.removeWhere(exported.contains);
-    for (var i = 0; i < evictionCount && _evictions.isNotEmpty; i++) {
-      if (_evictions.first > capturedAt) break;
-      _evictions.removeFirst();
+    if (_exporting) throw StateError('Export already running');
+    _exporting = true;
+    try {
+      _prune(_clock());
+      final through = _sequence;
+      final dropped = _dropped;
+      final capturedAt = _clock();
+      final location = await save(snapshot());
+      if (location.isEmpty) throw StateError('Download not confirmed');
+      _discardThrough = through > _discardThrough ? through : _discardThrough;
+      _entries.removeWhere((e) => e.sequence <= through);
+      _pending.removeWhere((e) => e.sequence <= through);
+      _dropped = (_dropped - dropped).clamp(0, _dropped).toInt();
+      _startedAt = capturedAt;
+      if (!_disposed) notifyListeners();
+      await flush();
+      return location;
+    } finally {
+      _exporting = false;
     }
-    _startedAt = capturedAt;
-    notifyListeners();
-    await flush();
-    return location;
   }
 
   bool get isRecording => true;
-  int get eventCount {
-    _prune(_clock());
-    return _entries.length;
-  }
-  int get droppedEvents {
-    _prune(_clock());
-    return _evictions.length;
+  int get eventCount { _prune(_clock()); return _entries.length; }
+  int get droppedEvents => _dropped;
+
+  DiagnosticEntry? _decode(Map row, int sequence, int now) {
+    final time = row['t'];
+    final name = row['event'];
+    if (time is! int || time < now - windowMs || time > now) return null;
+    final matches = DiagnosticEvent.values.where((e) => e.name == name);
+    if (matches.isEmpty) return null;
+    final count = row['count_bucket'];
+    final duration = row['duration_bucket'];
+    return DiagnosticEntry(
+      elapsedMs: time, sequence: sequence, event: matches.first,
+      httpStatus: validDiagnosticHttpStatus(matches.first, row['http_status']),
+      countBucket: const {'zero', 'one_to_four', 'five_to_nineteen',
+        'twenty_plus'}.contains(count) ? count as String : null,
+      durationBucket: const {'under_250ms', '250ms_to_1s', '1s_to_3s',
+        '3s_to_6s', '6s_plus'}.contains(duration) ? duration as String : null,
+    );
   }
 
+  Map<String, Object?> _storageRow(DiagnosticEntry e) => {
+    'id': e.sequence, 't': e.elapsedMs, 'event': e.event.name,
+    'count_bucket': e.countBucket, 'duration_bucket': e.durationBucket,
+    'http_status': e.httpStatus,
+  };
+
   Future<void> initialize() async {
-    if (_prefs != null) return;
+    if (_db != null || _disposed) return;
     try {
-      _prefs = await SharedPreferences.getInstance();
-      final raw = _prefs!.getString(_storageKey);
-      if (raw != null) {
-        final data = jsonDecode(raw);
+      final path = _storagePath ?? '${await getDatabasesPath()}/anonymous_diagnostics_v2.db';
+      final db = await openDatabase(path, version: 1, singleInstance: false,
+        onCreate: (db, _) async {
+          await db.execute('CREATE TABLE events (id INTEGER PRIMARY KEY, t INTEGER NOT NULL, event TEXT NOT NULL, count_bucket TEXT, duration_bucket TEXT, http_status INTEGER)');
+          await db.execute('CREATE INDEX event_time ON events(t)');
+          await db.execute('CREATE TABLE meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)');
+        });
+      _db = db;
+      final now = _clock();
+      final meta = {for (final row in await db.query('meta')) row['k']: row['v']};
+      _sequence = (meta['sequence'] as int?) ?? 0;
+      _dropped = (meta['dropped'] as int?) ?? 0;
+      // Retention and event cap are enforced before loading, even after a crash.
+      await db.delete('events', where: 't < ? OR t > ?', whereArgs: [now - windowMs, now]);
+      final rows = await db.query('events', orderBy: 'id DESC', limit: _eventLimit);
+      final recovered = <DiagnosticEntry>[];
+      for (final row in rows.reversed) {
+        final id = row['id'] as int;
+        if (id > _sequence) _sequence = id;
+        final e = _decode(row, id, now);
+        if (e != null) recovered.add(e);
+      }
+      final early = _entries.toList();
+      _entries.clear();
+      _pending.clear();
+      _entries.addAll(recovered);
+      // One-time migration, transactional with the persisted migration marker.
+      if (meta['migrated'] != 1) {
+        final prefs = await SharedPreferences.getInstance();
+        final raw = prefs.getString(_legacyKey);
+        final data = raw == null ? null : jsonDecode(raw);
         if (data is List) {
-          final now = _clock();
-          final recovered = <DiagnosticEntry>[];
           for (final row in data) {
             if (row is! Map) continue;
-            final time = row['t'];
-            final name = row['event'];
-            if (time is! int || time < now - windowMs || time > now) continue;
-            final matches = DiagnosticEvent.values.where((e) => e.name == name);
-            if (matches.isEmpty) continue;
-            final count = row['count_bucket'];
-            final duration = row['duration_bucket'];
-            recovered.add(DiagnosticEntry(
-              elapsedMs: time,
-              event: matches.first,
-              httpStatus: validDiagnosticHttpStatus(matches.first, row['http_status']),
-              countBucket: const {'zero', 'one_to_four', 'five_to_nineteen',
-                'twenty_plus'}.contains(count) ? count as String : null,
-              durationBucket: const {'under_250ms', '250ms_to_1s', '1s_to_3s',
-                '3s_to_6s', '6s_plus'}.contains(duration) ? duration as String : null,
-            ));
-          }
-          final merged = [...recovered, ..._entries]
-            ..sort((a, b) => a.elapsedMs.compareTo(b.elapsedMs));
-          _entries..clear()..addAll(merged);
-          if (_entries.isNotEmpty && _entries.first.elapsedMs < _startedAt) {
-            _startedAt = _entries.first.elapsedMs;
+            final e = _decode(row, ++_sequence, now);
+            if (e != null) { _entries.add(e); _pending.add(e); }
           }
         }
+        await db.transaction((tx) async {
+          final batch = tx.batch();
+          for (final e in _pending) { batch.insert('events', _storageRow(e), conflictAlgorithm: ConflictAlgorithm.replace); }
+          batch.insert('meta', {'k':'migrated','v':1}, conflictAlgorithm: ConflictAlgorithm.replace);
+          batch.insert('meta', {'k':'sequence','v':_sequence}, conflictAlgorithm: ConflictAlgorithm.replace);
+          await batch.commit(noResult: true);
+        });
+        _pending.clear();
+        await prefs.remove(_legacyKey);
       }
-      _prune(_clock());
-      while (_entries.length > maxEvents) {
-        _entries.removeFirst();
+      for (final e in early) {
+        final entry = DiagnosticEntry(sequence: ++_sequence, elapsedMs: e.elapsedMs, event: e.event,
+            countBucket: e.countBucket, durationBucket: e.durationBucket, httpStatus: e.httpStatus);
+        _entries.add(entry); _pending.add(entry);
       }
+      if (_entries.isNotEmpty) _startedAt = _entries.first.elapsedMs;
+      if (rows.isNotEmpty) _discardThrough = (rows.last['id'] as int) - 1;
+      _prune(now);
+      _trim();
       await flush();
-      _maintenance = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_disposed) return;
+      _maintenance = Timer.periodic(const Duration(seconds: 30), (_) {
         final removed = _prune(_clock());
-        if (removed) {
-          _scheduleWrite();
-          notifyListeners();
-        }
+        if (removed || _pending.isNotEmpty) unawaited(flush());
+        if (removed && !_disposed) notifyListeners();
       });
     } catch (_) {
-      // Diagnostics must never prevent the application from opening.
+      // A diagnostics failure must never prevent the application opening.
     }
+  }
+
+  void _discardFirst({bool capacity = false}) {
+    final removed = _entries.removeFirst();
+    if (removed.sequence > _discardThrough) _discardThrough = removed.sequence;
+    if (capacity) _dropped++;
+  }
+
+  void _trim() {
+    while (_entries.length > _eventLimit) { _discardFirst(capacity: true); }
+    _pending.removeWhere((e) => e.sequence <= _discardThrough);
   }
 
   bool _prune(int now) {
     final cutoff = now - windowMs;
     var changed = false;
     while (_entries.isNotEmpty && _entries.first.elapsedMs < cutoff) {
-      _entries.removeFirst();
-      changed = true;
+      _discardFirst(); changed = true;
     }
-    while (_evictions.isNotEmpty && _evictions.first < cutoff) {
-      _evictions.removeFirst();
+    if (changed) {
+      _pending.removeWhere((e) => e.sequence <= _discardThrough);
+      _scheduleWrite();
     }
     return changed;
   }
 
   void _scheduleWrite() {
-    if (_prefs == null || _pendingWrite?.isActive == true) return;
-    _pendingWrite = Timer(const Duration(seconds: 1), () {
-      unawaited(flush());
-    });
+    if (_db == null || _disposed || _pendingWrite?.isActive == true) return;
+    _pendingWrite = Timer(const Duration(seconds: 1), () => unawaited(flush()));
   }
 
   Future<void> flush() async {
     _pendingWrite?.cancel();
     _pendingWrite = null;
-    final prefs = _prefs;
-    if (prefs == null) return;
-    _prune(_clock());
-    final payload = jsonEncode([
-        for (final e in _entries) {
-          't': e.elapsedMs,
-          'event': e.event.name,
-          if (e.countBucket != null) 'count_bucket': e.countBucket,
-          if (e.durationBucket != null) 'duration_bucket': e.durationBucket,
-          if (e.httpStatus != null) 'http_status': e.httpStatus,
-        }
-      ]);
+    final db = _db;
+    if (db == null || _disposed) return;
     _writeTail = _writeTail.then((_) async {
+      _prune(_clock());
+      final through = _discardThrough;
+      final sequence = _sequence;
+      final dropped = _dropped;
+      final pending = _pending.toList();
       try {
-        await prefs.setString(_storageKey, payload);
+        await db.transaction((tx) async {
+          final batch = tx.batch();
+          if (through > 0) batch.delete('events', where: 'id <= ?', whereArgs: [through]);
+          for (final e in pending) {
+            if (e.sequence > through) batch.insert('events', _storageRow(e), conflictAlgorithm: ConflictAlgorithm.replace);
+          }
+          batch.insert('meta', {'k':'sequence','v':sequence}, conflictAlgorithm: ConflictAlgorithm.replace);
+          batch.insert('meta', {'k':'dropped','v':dropped}, conflictAlgorithm: ConflictAlgorithm.replace);
+          await batch.commit(noResult: true);
+        });
+        _pending.removeWhere((e) => e.sequence <= sequence);
       } catch (_) {
-        // Keep the in-memory journal usable if storage is unavailable.
+        // Retain pending events in memory for the next batched flush.
       }
     });
     await _writeTail;
   }
 
   void record(DiagnosticEvent event, {int? resultCount, int? durationMs, int? httpStatus}) {
+    if (_disposed) return;
     final now = _clock();
     _prune(now);
-    while (_entries.length >= maxEvents) {
-      _entries.removeFirst();
-      _evictions.addLast(now);
-      if (_evictions.length > maxEvents) _evictions.removeFirst();
-    }
-    _entries.addLast(DiagnosticEntry(
-      elapsedMs: now,
-      event: event,
+    final entry = DiagnosticEntry(sequence: ++_sequence, elapsedMs: now, event: event,
       countBucket: resultCount == null ? null : countBucket(resultCount),
       durationBucket: durationMs == null ? null : durationBucket(durationMs),
-      httpStatus: validDiagnosticHttpStatus(event, httpStatus),
-    ));
+      httpStatus: validDiagnosticHttpStatus(event, httpStatus));
+    _entries.addLast(entry);
+    _pending.addLast(entry);
+    if (_entries.length > _eventLimit) _trim();
     _scheduleWrite();
     notifyListeners();
   }
 
-  /// Export a fresh snapshot without stopping or clearing the journal.
+  /// Export only relative timestamps, never the private database or its IDs.
   String snapshot() {
     final now = _clock();
     _prune(now);
@@ -349,13 +414,13 @@ class PrivacyDiagnostics extends ChangeNotifier {
     for (final entry in _entries) {
       totals.update(entry.event.name, (v) => v + 1, ifAbsent: () => 1);
     }
-    return const JsonEncoder.withIndent('  ').convert({
+    return jsonEncode({
       'format': 'twit_vid_anonymous_diagnostics_v1',
-      'app_version': '0.38.0',
-      'window_seconds': 300,
+      'app_version': '0.39.0',
+      'window_seconds': windowMs ~/ 1000,
       'elapsed_seconds': ((now - origin).clamp(0, windowMs)) ~/ 1000,
       'event_count': _entries.length,
-      'events_dropped_due_to_limit': _evictions.length,
+      'events_dropped_due_to_limit': _dropped,
       'privacy': {
         'content_identifiers_included': false,
         'account_names_included': false,
@@ -375,17 +440,23 @@ class PrivacyDiagnostics extends ChangeNotifier {
   }
 
   Future<void> erase() async {
+    _discardThrough = _sequence;
     _entries.clear();
-    _evictions.clear();
+    _pending.clear();
+    _dropped = 0;
     _startedAt = _clock();
-    notifyListeners();
+    if (!_disposed) notifyListeners();
     await flush();
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _maintenance?.cancel();
     _pendingWrite?.cancel();
+    final db = _db;
+    _db = null;
+    if (db != null) unawaited(_writeTail.then((_) => db.close()));
     super.dispose();
   }
 }

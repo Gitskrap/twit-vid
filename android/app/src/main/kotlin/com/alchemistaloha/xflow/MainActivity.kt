@@ -7,6 +7,8 @@ import android.content.ContentValues
 import android.os.Environment
 import android.provider.MediaStore
 import java.util.concurrent.Executors
+import java.util.zip.GZIPOutputStream
+import java.io.OutputStream
 import android.net.Uri
 import android.provider.Settings
 import android.content.pm.PackageManager
@@ -122,17 +124,23 @@ class MainActivity : FlutterFragmentActivity() {
                         var pending: Uri? = null
                         var legacyFile: File? = null
                         try {
-                            if (report.isEmpty() || report.length > 1000000 ||
+                            if (report.isEmpty() || report.length > 32000000 ||
                                 JSONObject(report).optString("format") !=
                                     "twit_vid_anonymous_diagnostics_v1") {
                                 throw IllegalArgumentException("Invalid report")
                             }
-                            val name = "twit-vid-anonyme.json"
+                            val bytes = report.toByteArray(Charsets.UTF_8)
+                            val compressed = bytes.size > 1000000
+                            val name = if (compressed) "twit-vid-anonyme.json.gz" else "twit-vid-anonyme.json"
+                            fun writeReport(output: OutputStream) {
+                                if (compressed) GZIPOutputStream(output).use { it.write(bytes) }
+                                else output.use { it.write(bytes); it.flush() }
+                            }
                             val location: String
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                 val values = ContentValues().apply {
                                     put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                                    put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                                    put(MediaStore.MediaColumns.MIME_TYPE, if (compressed) "application/gzip" else "application/json")
                                     put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                                 }
@@ -142,10 +150,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 pending = uri
                                 val stream = contentResolver.openOutputStream(uri, "w")
                                     ?: throw IllegalStateException("Cannot open download")
-                                stream.use {
-                                    it.write(report.toByteArray(Charsets.UTF_8))
-                                    it.flush()
-                                }
+                                writeReport(stream)
                                 val finalValues = ContentValues().apply {
                                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                                 }
@@ -164,10 +169,11 @@ class MainActivity : FlutterFragmentActivity() {
                                 var file = File(folder, name)
                                 var n = 1
                                 while (file.exists()) {
-                                    file = File(folder, "twit-vid-anonyme-${n++}.json")
+                                    val suffix = if (compressed) ".json.gz" else ".json"
+                                    file = File(folder, "twit-vid-anonyme-${n++}$suffix")
                                 }
                                 legacyFile = file
-                                file.writeText(report, Charsets.UTF_8)
+                                writeReport(file.outputStream())
                                 location = "Téléchargements de l’application/${file.name}"
                                 legacyFile = null
                             }

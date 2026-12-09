@@ -225,6 +225,7 @@ class _LikedVideoPlayerState extends ConsumerState<_LikedVideoPlayer> {
             isVisible: index == _index,
             onPlaybackError: () => _advance(index),
             onDislike: () => _advance(index),
+            onLikeAdvance: () => _advance(index),
             overlayBuilder: (context, fullscreen, isFullscreen) => TweetTextOverlay(
               tweet: video, onFullscreen: fullscreen, isFullscreen: isFullscreen,
               onDislike: () => _advance(index),

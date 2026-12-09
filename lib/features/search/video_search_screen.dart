@@ -473,6 +473,12 @@ class _VideoSearchScreenState extends ConsumerState<VideoSearchScreen> {
                   tweet: video,
                   isVisible: index == _index,
                   requireLongVideo: true,
+                  onLikeAdvance: () {
+                    if (!mounted || index != _index || index >= _results.length ||
+                        _results[index].id != video.id || !_pageController.hasClients) return;
+                    _pageController.jumpToPage(index + 1);
+                    _schedulePrefetch();
+                  },
                   onInvalidDuration: () => _removeInvalidVideo(video.id),
                   onPlaybackError: () {
                     if (!mounted || index != _index || index >= _results.length || !_pageController.hasClients || _results[index].id != video.id) return;

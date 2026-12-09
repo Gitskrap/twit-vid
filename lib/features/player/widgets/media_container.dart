@@ -20,6 +20,7 @@ import '../../diagnostics/privacy_diagnostics.dart';
 import '../video_ui_provider.dart';
 import 'video_seek_bar.dart';
 import 'video_audio_button.dart';
+import 'video_reaction_swipe.dart';
 import '../../cast/cast_video_button.dart';
 import '../../cast/cast_remote_controls.dart';
 
@@ -37,6 +38,7 @@ class TiktokMediaContainer extends ConsumerStatefulWidget {
   final VoidCallback? onInvalidDuration;
   final VoidCallback? onPlaybackError;
   final VoidCallback? onDislike;
+  final VoidCallback? onLikeAdvance;
 
   const TiktokMediaContainer({
     super.key,
@@ -49,6 +51,7 @@ class TiktokMediaContainer extends ConsumerStatefulWidget {
     this.onInvalidDuration,
     this.onPlaybackError,
     this.onDislike,
+    this.onLikeAdvance,
   });
 
   @override
@@ -286,8 +289,37 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
     }
   }
 
+  void _handleSwipeReaction(VideoSwipeReaction reaction) {
+    if (!mounted || !widget.isVisible || widget.onLikeAdvance == null ||
+        !widget.tweet.isVideo) return;
+    final video = widget.tweet;
+    final notifier = ref.read(localVideoReactionsProvider.notifier);
+    final like = reaction == VideoSwipeReaction.like;
+    PrivacyDiagnostics.instance.record(like
+        ? DiagnosticEvent.videoSwipeLike : DiagnosticEvent.videoSwipeDislike);
+    // Persist optimistically, just like the existing buttons. A right swipe
+    // must not toggle an already-liked clip back to neutral.
+    final save = like ? notifier.like(video) : notifier.reject(video);
+    unawaited(save.catchError((Object error) {
+      debugPrint('Unable to save swipe reaction: $error');
+    }));
+    unawaited(HapticFeedback.selectionClick());
+    if (like) {
+      widget.onLikeAdvance?.call();
+    } else {
+      (widget.onDislike ?? widget.onLikeAdvance)?.call();
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => VideoReactionSwipe(
+    key: ValueKey(widget.tweet.id),
+    enabled: widget.isVisible && widget.tweet.isVideo && widget.onLikeAdvance != null,
+    onReaction: _handleSwipeReaction,
+    child: _buildContent(context),
+  );
+
+  Widget _buildContent(BuildContext context) {
     if (widget.tweet.mediaUrls.isEmpty) {
       return Stack(
         children: [

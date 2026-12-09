@@ -1,16 +1,22 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xflow/features/diagnostics/privacy_diagnostics.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+  late String storagePath;
   late int now;
   late PrivacyDiagnostics recorder;
 
   setUp(() {
     now = 1700000000000;
-    recorder = PrivacyDiagnostics.forTest(() => now);
+    storagePath = '${Directory.systemTemp.createTempSync('twit_diag_test_').path}/diag.db';
+    recorder = PrivacyDiagnostics.forTest(() => now, storagePath: storagePath, eventLimit: 20);
   });
   tearDown(() => recorder.dispose());
 
@@ -21,22 +27,22 @@ void main() {
     recorder.record(DiagnosticEvent.searchStarted);
     expect(recorder.isRecording, true);
     expect(report()['event_count'], 1);
-    expect(report()['app_version'], '0.38.0');
+    expect(report()['app_version'], '0.39.0');
   });
 
-  test('exports only the last five minutes using relative timestamps', () {
+  test('exports up to seven days using relative timestamps', () {
     recorder.record(DiagnosticEvent.videoPlaybackFailed);
     now += 1000;
     recorder.record(DiagnosticEvent.tabVideos);
-    now += 299000;
+    now += PrivacyDiagnostics.windowMs - 1000;
     recorder.record(DiagnosticEvent.searchFound, resultCount: 17);
     now += 1000;
     final data = report();
-    expect(data['elapsed_seconds'], 300);
-    expect(data['window_seconds'], 300);
+    expect(data['elapsed_seconds'], 604800);
+    expect(data['window_seconds'], 604800);
     expect(data['summary'].containsKey('videoPlaybackFailed'), false);
     expect(data['timeline'][0]['elapsed_ms'], 0);
-    expect(data['timeline'][1]['elapsed_ms'], 299000);
+    expect(data['timeline'][1]['elapsed_ms'], PrivacyDiagnostics.windowMs - 1000);
     expect(data['timeline'][1]['count_bucket'], 'five_to_nineteen');
   });
 
@@ -53,11 +59,11 @@ void main() {
 
   test('bounded journal keeps the newest events', () {
     recorder.record(DiagnosticEvent.videoPlaybackFailed);
-    for (var i = 0; i < PrivacyDiagnostics.maxEvents; i++) {
+    for (var i = 0; i < 20; i++) {
       recorder.record(DiagnosticEvent.videoAdvanced);
     }
     final data = report();
-    expect(data['event_count'], PrivacyDiagnostics.maxEvents);
+    expect(data['event_count'], 20);
     expect(data['events_dropped_due_to_limit'], 1);
     expect(data['summary'].containsKey('videoPlaybackFailed'), false);
   });
@@ -99,8 +105,8 @@ void main() {
     now += 200000;
     recorder.record(DiagnosticEvent.videoAdvanced);
     await recorder.flush();
-    now += 110000;
-    final restarted = PrivacyDiagnostics.forTest(() => now);
+    now += PrivacyDiagnostics.windowMs - 100000;
+    final restarted = PrivacyDiagnostics.forTest(() => now, storagePath: storagePath, eventLimit: 20);
     try {
       await restarted.initialize();
       final data = jsonDecode(restarted.snapshot()) as Map<String, dynamic>;
@@ -111,6 +117,21 @@ void main() {
     } finally {
       restarted.dispose();
     }
+  });
+
+  test('events older than five minutes survive restart and export', () async {
+    SharedPreferences.setMockInitialValues({});
+    await recorder.initialize();
+    recorder.record(DiagnosticEvent.videoSwipeLike);
+    now += const Duration(hours: 12).inMilliseconds;
+    recorder.record(DiagnosticEvent.videoSwipeDislike);
+    await recorder.flush();
+    final restarted = PrivacyDiagnostics.forTest(() => now, storagePath: storagePath, eventLimit: 20);
+    try {
+      await restarted.initialize();
+      expect(restarted.eventCount, 2);
+      expect(jsonDecode(restarted.snapshot())['elapsed_seconds'], 43200);
+    } finally { restarted.dispose(); }
   });
 
   test('download consumes only saved events and preserves concurrent events', () async {
@@ -131,7 +152,7 @@ void main() {
     recorder.record(DiagnosticEvent.tabVideos);
     await recorder.flush();
     await recorder.downloadAndClear((_) async => 'Downloads/report.json');
-    final restarted = PrivacyDiagnostics.forTest(() => now);
+    final restarted = PrivacyDiagnostics.forTest(() => now, storagePath: storagePath, eventLimit: 20);
     try {
       await restarted.initialize();
       expect(restarted.eventCount, 0);
@@ -150,7 +171,7 @@ void main() {
 
   test('idle journal ages out even without new events', () {
     recorder.record(DiagnosticEvent.videoAdvanced);
-    now += 300001;
+    now += PrivacyDiagnostics.windowMs + 1;
     expect(report()['event_count'], 0);
   });
 }

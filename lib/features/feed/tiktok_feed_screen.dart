@@ -399,6 +399,10 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
                   persistentHomeFullscreen: true,
                   tweet: tweets[index],
                   isVisible: index == _currentIndex && isScreenActive,
+                  onLikeAdvance: () {
+                    if (!mounted || index != _currentIndex) return;
+                    _requestAdvance(tweets[index].id, 0);
+                  },
                   onDislike: () {
                     if (!mounted || index != _currentIndex) return;
                     _advanceTimer?.cancel();
@@ -547,6 +551,7 @@ class TiktokFeedItem extends ConsumerWidget {
   final VoidCallback? onInvalidDuration;
   final VoidCallback? onPlaybackError;
   final VoidCallback? onDislike;
+  final VoidCallback? onLikeAdvance;
 
   const TiktokFeedItem({
     super.key,
@@ -558,6 +563,7 @@ class TiktokFeedItem extends ConsumerWidget {
     this.onInvalidDuration,
     this.onPlaybackError,
     this.onDislike,
+    this.onLikeAdvance,
   });
 
   @override
@@ -583,6 +589,7 @@ class TiktokFeedItem extends ConsumerWidget {
               onDislike: onDislike,
             ),
             onDislike: onDislike,
+            onLikeAdvance: onLikeAdvance,
             onPlaybackError: onPlaybackError,
           ),
           if (settings.showDebugInfo && !videoUiHidden)

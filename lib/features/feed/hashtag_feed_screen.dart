@@ -252,6 +252,23 @@ class _HashtagMediaFeedScreenState
     super.dispose();
   }
 
+  List<Tweet> _visibleVideos(Iterable<Tweet> videos) {
+    final reactions = ref.read(localVideoReactionsProvider).value;
+    return videos.where((v) => reactions?[v.id]?.value != -1).toList();
+  }
+
+  Future<void> _advanceAfterLike(String id, int index) async {
+    if (!mounted || index != _currentIndex || !_pageController.hasClients) return;
+    var videos = _visibleVideos(ref.read(hashtagMediaProvider(widget.hashtag)).value?.tweets ?? const <Tweet>[]);
+    if (index >= videos.length || videos[index].id != id) return;
+    if (index + 1 >= videos.length) {
+      await ref.read(hashtagMediaProvider(widget.hashtag).notifier).fetchMore();
+      if (!mounted || index != _currentIndex || !_pageController.hasClients) return;
+      videos = _visibleVideos(ref.read(hashtagMediaProvider(widget.hashtag)).value?.tweets ?? const <Tweet>[]);
+    }
+    if (index + 1 < videos.length && videos[index].id == id) _pageController.jumpToPage(index + 1);
+  }
+
   void _handleScroll() {
     if (!_pageController.hasClients) return;
     final page = _pageController.page?.round() ?? 0;
@@ -263,7 +280,7 @@ class _HashtagMediaFeedScreenState
 
       final feedAsync = ref.read(hashtagMediaProvider(widget.hashtag));
       if (feedAsync.hasValue) {
-        final tweets = feedAsync.value!.tweets;
+        final tweets = _visibleVideos(feedAsync.value!.tweets);
         if (page >= 0 && page < tweets.length) {
           ref.read(activeCastTweetProvider.notifier).selectFromPhone(tweets[page], tweets);
         }
@@ -282,7 +299,7 @@ class _HashtagMediaFeedScreenState
       final feedAsync = ref.read(hashtagMediaProvider(widget.hashtag));
       final state = feedAsync.value;
       if (state == null) return;
-      final tweets = state.tweets;
+      final tweets = _visibleVideos(state.tweets);
       if (ref.read(navigationProvider).selectedHashtag == widget.hashtag) {
         ref.read(castPlaylistProvider.notifier).setQueue(tweets);
       }
@@ -308,7 +325,7 @@ class _HashtagMediaFeedScreenState
     final feedAsync = ref.watch(hashtagMediaProvider(widget.hashtag));
     ref.listen(activeCastTweetProvider, (previous, next) {
       if (next == null || previous == next) return;
-      final items = ref.read(hashtagMediaProvider(widget.hashtag)).value?.tweets ?? const <Tweet>[];
+      final items = _visibleVideos(ref.read(hashtagMediaProvider(widget.hashtag)).value?.tweets ?? const <Tweet>[]);
       final index = items.indexWhere((v) => v.id == next);
       if (index >= 0 && _pageController.hasClients) _pageController.jumpToPage(index);
     });
@@ -384,18 +401,23 @@ class _HashtagMediaFeedScreenState
                     key: ValueKey('hash_feed_${tweets[index].id}'),
                     tweet: tweets[index],
                     isVisible: index == _currentIndex,
+                    onLikeAdvance: () => unawaited(_advanceAfterLike(tweets[index].id, index).catchError((Object _) {})),
                     onDislike: () {
                       if (!mounted || index != _currentIndex) return;
-                      // The optimistic local reaction filters the current
-                      // clip immediately and reveals the next one.
-                      if (index >= tweets.length - 1) {
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (!mounted || !_pageController.hasClients) return;
-                          _pageController.jumpToPage(
-                              (tweets.length - 2).clamp(0, tweets.length));
-                          setState(() => _currentIndex =
-                              (tweets.length - 2).clamp(0, tweets.length));
-                        });
+                      final remaining = _visibleVideos(
+                          ref.read(hashtagMediaProvider(widget.hashtag)).value?.tweets ?? const <Tweet>[]);
+                      final nextIndex = remaining.isEmpty ? 0 : index.clamp(0, remaining.length - 1).toInt();
+                      setState(() => _currentIndex = nextIndex);
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) return;
+                        if (remaining.isNotEmpty && _pageController.hasClients) {
+                          _pageController.jumpToPage(nextIndex);
+                          ref.read(activeCastTweetProvider.notifier).selectFromPhone(remaining[nextIndex], remaining);
+                        }
+                        _managePool();
+                      });
+                      if (remaining.length - nextIndex < 4) {
+                        unawaited(ref.read(hashtagMediaProvider(widget.hashtag).notifier).fetchMore());
                       }
                     },
                     onInvalidDuration: () {
@@ -472,6 +494,7 @@ class HashtagFeedItem extends StatelessWidget {
   final VoidCallback? onInvalidDuration;
   final VoidCallback? onPlaybackError;
   final VoidCallback? onDislike;
+  final VoidCallback? onLikeAdvance;
 
   const HashtagFeedItem({
     super.key,
@@ -481,6 +504,7 @@ class HashtagFeedItem extends StatelessWidget {
     this.onInvalidDuration,
     this.onPlaybackError,
     this.onDislike,
+    this.onLikeAdvance,
   });
 
   @override
@@ -498,6 +522,7 @@ class HashtagFeedItem extends StatelessWidget {
         onDislike: onDislike,
       ),
       onDislike: onDislike,
+      onLikeAdvance: onLikeAdvance,
       onPlaybackError: onPlaybackError,
     );
   }

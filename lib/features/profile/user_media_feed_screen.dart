@@ -48,6 +48,18 @@ class _UserMediaFeedScreenState extends ConsumerState<UserMediaFeedScreen> {
     super.dispose();
   }
 
+  Future<void> _advanceAfterReaction(String id, int index) async {
+    if (!mounted || index != _currentIndex || !_pageController.hasClients) return;
+    var videos = ref.read(userMediaNotifierProvider(widget.screenName)).value?.tweets ?? const <Tweet>[];
+    if (index >= videos.length || videos[index].id != id) return;
+    if (index + 1 >= videos.length) {
+      await ref.read(userMediaNotifierProvider(widget.screenName).notifier).fetchMore();
+      if (!mounted || index != _currentIndex || !_pageController.hasClients) return;
+      videos = ref.read(userMediaNotifierProvider(widget.screenName)).value?.tweets ?? const <Tweet>[];
+    }
+    if (index + 1 < videos.length && videos[index].id == id) _pageController.jumpToPage(index + 1);
+  }
+
   void _handleScroll() {
     if (!_pageController.hasClients) return;
     final page = _pageController.page?.round() ?? 0;
@@ -217,6 +229,7 @@ class _UserMediaFeedScreenState extends ConsumerState<UserMediaFeedScreen> {
                     key: ValueKey('user_feed_${tweet.id}'),
                     tweet: tweet,
                     isVisible: index == _currentIndex,
+                    onLikeAdvance: () => unawaited(_advanceAfterReaction(tweet.id, index).catchError((Object _) {})),
                     onInvalidDuration: () {
                       if (!mounted || index != _currentIndex) return;
                       final id = tweets[index].id;
@@ -289,6 +302,7 @@ class UserMediaFeedItem extends StatelessWidget {
   final bool autoFullscreen;
   final VoidCallback? onInvalidDuration;
   final VoidCallback? onPlaybackError;
+  final VoidCallback? onLikeAdvance;
 
   const UserMediaFeedItem({
     super.key,
@@ -297,6 +311,7 @@ class UserMediaFeedItem extends StatelessWidget {
     this.autoFullscreen = false,
     this.onInvalidDuration,
     this.onPlaybackError,
+    this.onLikeAdvance,
   });
 
   @override
@@ -313,6 +328,7 @@ class UserMediaFeedItem extends StatelessWidget {
         isFullscreen: isFullscreen,
       ),
       onPlaybackError: onPlaybackError,
+      onLikeAdvance: onLikeAdvance,
     );
   }
 }
