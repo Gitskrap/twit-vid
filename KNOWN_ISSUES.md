@@ -54,3 +54,6 @@ Sur 170 secondes : 28 pages X sans tweet décodé en 19 secondes environ, 1–4 
 
 
 Validation v0.38.0 : première CI 47898067496 bloquée à l'analyse par une signature de MockPlayerPool.warmup devenue incompatible après ajout du callback onShortVideo. Signature du mock alignée ; aucune modification du lecteur de production. Relancer la CI complète.
+
+
+CI v0.39.0 (48285495301) : analyse réussie, 133 tests réussis, un échec sur l'annulation d'un drag horizontal déjà accepté. Flutter peut appeler onDragEnd lors d'un PointerCancelEvent. Listener externe remet le suivi à zéro avant propagation au recognizer. Test de non-régression conservé et assertion ajoutée immédiatement après cancel. La CI doit confirmer le correctif avant publication.

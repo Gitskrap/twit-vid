@@ -24,6 +24,7 @@ void main() {
     final gesture = await tester.startGesture(tester.getCenter(find.byType(VideoReactionSwipe)));
     await gesture.moveBy(const Offset(160, 0));
     await gesture.cancel();
+    expect(reactions, isEmpty, reason: 'cancelled accepted drag must not react');
     await render(false);
     await tester.timedDrag(find.byType(VideoReactionSwipe), const Offset(-160, 0), const Duration(milliseconds: 300));
     expect(reactions, isEmpty);

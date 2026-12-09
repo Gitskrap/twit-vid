@@ -37,7 +37,11 @@ class _VideoReactionSwipeState extends State<VideoReactionSwipe> {
   }
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => Listener(
+    // Flutter may finish an accepted drag via onDragEnd even on a raw
+    // PointerCancelEvent. Clear tracking before gesture-arena dispatch.
+    onPointerCancel: (_) => _reset(),
+    child: GestureDetector(
     behavior: HitTestBehavior.translucent,
     dragStartBehavior: DragStartBehavior.down,
     onHorizontalDragStart: widget.enabled ? (_) {
@@ -58,5 +62,6 @@ class _VideoReactionSwipeState extends State<VideoReactionSwipe> {
       }
     } : null,
     child: widget.child,
+    ),
   );
 }
