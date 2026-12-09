@@ -20,6 +20,7 @@ import '../../diagnostics/privacy_diagnostics.dart';
 import '../video_ui_provider.dart';
 import 'video_seek_bar.dart';
 import 'video_audio_button.dart';
+import 'video_reaction_button.dart';
 import 'video_reaction_swipe.dart';
 import '../../cast/cast_video_button.dart';
 import '../../cast/cast_remote_controls.dart';
@@ -316,7 +317,11 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
     key: ValueKey(widget.tweet.id),
     enabled: widget.isVisible && widget.tweet.isVideo && widget.onLikeAdvance != null,
     onReaction: _handleSwipeReaction,
-    child: _buildContent(context),
+    child: LocalVideoAudioOverlay(
+      visible: widget.isVisible && widget.tweet.isVideo &&
+          (ref.watch(activeCastTweetProvider) == null || ref.read(activeCastTweetProvider) == '__diagnostic__'),
+      child: _buildContent(context),
+    ),
   );
 
   Widget _buildContent(BuildContext context) {
@@ -507,6 +512,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
             );
           }
 
+          final providerContainer = ProviderScope.containerOf(context, listen: false);
           // Determine orientation based on current player state
           Future<void> onFullscreen() async {
             if (widget.persistentHomeFullscreen) {
@@ -583,11 +589,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
                         displaySeekBar: false, // Custom layout below
                         automaticallyImplySkipNextButton: false,
                         automaticallyImplySkipPreviousButton: false,
-                        buttonBarHeight: widget.tweet.createdAt == null
-                            ? 100.0
-                            : 100.0 +
-                                MediaQuery.textScalerOf(context).scale(12) +
-                                8,
+                        buttonBarHeight: 112.0,
                         bottomButtonBarMargin: EdgeInsets.zero,
                         primaryButtonBar: [
                           const Spacer(),
@@ -605,71 +607,27 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
                                 mainAxisAlignment: MainAxisAlignment.end,
                                 children: [
                                   if (widget.tweet.createdAt != null)
-                                    Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        'Posted ${DateFormat.yMMMd().add_Hm().format(widget.tweet.createdAt!.toLocal())}',
-                                        style: const TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ),
+                                    Builder(builder: (context) =>
+                                      MediaQuery.orientationOf(context) == Orientation.landscape
+                                        ? const SizedBox.shrink()
+                                        : Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            'Publié le ${DateFormat.yMMMd().add_Hm().format(widget.tweet.createdAt!.toLocal())}',
+                                            style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        )),
                                   const MaterialSeekBar(),
                                   Row(
                                     children: [
                                       const MaterialPositionIndicator(),
                                       const Spacer(),
                                       const VideoAudioButton(),
-                                      // Private like: never sends X API calls.
-                                      MaterialCustomButton(
-                                        onPressed: () => unawaited(
-                                          ref.read(localVideoReactionsProvider.notifier)
-                                              .toggle(widget.tweet, 1)),
-                                        icon: Consumer(
-                                          builder: (context, ref, child) {
-                                            final value = ref.watch(
-                                              localVideoReactionsProvider)
-                                                .value?[widget.tweet.id]?.value ?? 0;
-                                            return Icon(
-                                              value == 1
-                                                  ? Icons.favorite
-                                                  : Icons.favorite_border,
-                                              color: value == 1
-                                                  ? const Color(0xFFFF637E)
-                                                  : Colors.white,
-                                            );
-                                          },
-                                        ),
-                                      ),
-                                      // Private dislike: hide and advance
-                                      // immediately, including in fullscreen.
-                                      MaterialCustomButton(
-                                        onPressed: () {
-                                          unawaited(ref.read(
-                                              localVideoReactionsProvider.notifier)
-                                              .reject(widget.tweet)
-                                              .catchError((Object error) {
-                                            debugPrint('Dislike save failed: $error');
-                                          }));
-                                          widget.onDislike?.call();
-                                        },
-                                        icon: Consumer(
-                                          builder: (context, ref, child) {
-                                            final value = ref.watch(
-                                              localVideoReactionsProvider)
-                                                .value?[widget.tweet.id]?.value ?? 0;
-                                            return Icon(
-                                              value == -1
-                                                  ? Icons.thumb_down
-                                                  : Icons.thumb_down_outlined,
-                                              color: value == -1
-                                                  ? const Color(0xFFFFB47E)
-                                                  : Colors.white,
-                                            );
-                                          },
-                                        ),
-                                      ),
+                                      VideoReactionButton(tweet: widget.tweet, compact: true),
+                                      VideoReactionButton(tweet: widget.tweet, compact: true,
+                                        dislike: true, onDislike: widget.onDislike),
                                       // Exit Fullscreen Button
                                       MaterialCustomButton(
                                         onPressed: onFullscreen,
@@ -689,7 +647,10 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
                         fit: BoxFit.contain,
                         controls: (state) {
                           if (state.isFullscreen()) {
-                            return MaterialVideoControls(state);
+                            return UncontrolledProviderScope(
+                              container: providerContainer,
+                              child: MaterialVideoControls(state),
+                            );
                           }
                           return Stack(
                             children: [
@@ -738,15 +699,9 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
               if (!videoUiHidden && widget.isVisible)
                 Positioned(
                   bottom: MediaQuery.paddingOf(context).bottom + 6,
-                  left: 9,
-                  right: 9,
-                  child: Row(
-                    children: [
-                      Expanded(child: VideoSeekBar(player: instance.player)),
-                      const SizedBox(width: 4),
-                      const VideoAudioButton(),
-                    ],
-                  ),
+                  left: MediaQuery.paddingOf(context).left + 9,
+                  right: MediaQuery.paddingOf(context).right + 65,
+                  child: VideoSeekBar(player: instance.player),
                 ),
             ],
           );

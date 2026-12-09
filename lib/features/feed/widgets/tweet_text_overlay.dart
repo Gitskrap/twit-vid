@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -10,9 +9,8 @@ import '../../../core/utils/app_logger.dart';
 import '../../../core/database/entities.dart';
 import '../../subscriptions/subscription_list_screen.dart';
 import 'package:flutter/foundation.dart';
-import '../local_video_reactions_provider.dart';
+import '../../player/widgets/video_reaction_button.dart';
 import '../persistent_fullscreen_provider.dart';
-import '../x_like_counter.dart';
 import '../tweet_detail_screen.dart';
 
 class TweetTextOverlay extends ConsumerStatefulWidget {
@@ -43,12 +41,14 @@ class _TweetTextOverlayState extends ConsumerState<TweetTextOverlay> {
     final rightPadding = widget.isFullscreen ? 24.0 : 8.0;
 
     final immersive = ref.watch(persistentFullscreenProvider);
+    final landscape = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final insets = MediaQuery.paddingOf(context);
     return Stack(
       children: [
         // Accessible above the video without overlapping the author card.
         Positioned(
-          top: immersive ? 14 : MediaQuery.paddingOf(context).top + 65,
-          right: 10,
+          top: landscape ? insets.top + 8 : immersive ? 14 : insets.top + 65,
+          right: landscape ? insets.right + 10 : 10,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -64,8 +64,8 @@ class _TweetTextOverlayState extends ConsumerState<TweetTextOverlay> {
             ],
           ),
         ),
-        // Text Overlay (Bottom)
-        Positioned(
+        // The entire author/caption card is portrait-only.
+        if (!landscape) Positioned(
           bottom: bottomPadding,
           left: 12,
           right: widget.isFullscreen ? 100 : 78,
@@ -94,11 +94,10 @@ class _TweetTextOverlayState extends ConsumerState<TweetTextOverlay> {
         ),
         // Action Buttons (Right Side)
         Positioned(
-          right: rightPadding,
-          bottom: widget.isFullscreen
-              ? 60
-              : 100.0 + MediaQuery.paddingOf(context).bottom,
-          child: _buildActionButtons(),
+          right: landscape ? insets.right + 10 : rightPadding,
+          bottom: landscape ? insets.bottom + 84 : widget.isFullscreen
+              ? 60 : 100.0 + insets.bottom,
+          child: _buildActionButtons(compact: landscape),
         ),
       ],
     );
@@ -154,62 +153,30 @@ class _TweetTextOverlayState extends ConsumerState<TweetTextOverlay> {
     );
   }
 
-  Widget _buildActionButtons() {
-    final reaction = ref.watch(localVideoReactionsProvider).value
-        ?[widget.tweet.id]?.value ?? 0;
-    Future<void> record(int value) async {
-      try {
-        await ref.read(localVideoReactionsProvider.notifier)
-            .toggle(widget.tweet, value);
-      } catch (error) {
-        debugPrint('Unable to save local reaction: $error');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text(
-              'Impossible d’enregistrer ton choix sur le téléphone.')),
-          );
-        }
-      }
-    }
-    return Column(
+  Widget _buildActionButtons({required bool compact}) {
+    final replies = widget.tweet.replyCountKnown
+        ? _formatCount(widget.tweet.replyCount) : '—';
+    return Flex(
+      direction: compact ? Axis.horizontal : Axis.vertical,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Tooltip(
-          message: 'Appui : J’aime privé dans Twitter vidéo. '
-              'Le chiffre est le nombre public de J’aime sur X '
-              '(dernière valeur récupérée), jamais modifié par l’application.',
-          child: _ActionButton(
-            icon: reaction == 1 ? Icons.favorite : Icons.favorite_border,
-            color: reaction == 1 ? const Color(0xFFFF637E) : Colors.white,
-            label: publicXLikeCountLabel(widget.tweet),
-            onTap: () => record(1),
-          ),
-        ),
-        const SizedBox(height: 7),
-        _ActionButton(
-          icon: reaction == -1
-              ? Icons.thumb_down_rounded : Icons.thumb_down_outlined,
-          color: reaction == -1 ? const Color(0xFFFFB47E) : Colors.white,
-          label: 'Pas pour moi',
-          onTap: () {
-            // The swipe/hide must not wait for the database or any X API.
-            unawaited(ref.read(localVideoReactionsProvider.notifier)
-                .reject(widget.tweet).catchError((Object error) {
-              debugPrint('Failed to save local dislike: $error');
-            }));
-            widget.onDislike?.call();
-          },
-        ),
-        const SizedBox(height: 7),
-        _ActionButton(
-          icon: Icons.chat_bubble_outline,
-          label: widget.tweet.replyCountKnown
-              ? _formatCount(widget.tweet.replyCount)
-              : '—',
-          onTap: () => TweetRepliesSheet.show(context, widget.tweet),
-        ),
-        const SizedBox(height: 7),
-        CastVideoButton(tweet: widget.tweet),
+        VideoReactionButton(tweet: widget.tweet, compact: compact),
+        SizedBox(width: compact ? 4 : 0, height: compact ? 0 : 7),
+        VideoReactionButton(tweet: widget.tweet, dislike: true,
+            compact: compact, onDislike: widget.onDislike),
+        SizedBox(width: compact ? 4 : 0, height: compact ? 0 : 7),
+        if (compact)
+          IconButton.filledTonal(
+            tooltip: 'Réponses : $replies',
+            onPressed: () => TweetRepliesSheet.show(context, widget.tweet),
+            icon: const Icon(Icons.chat_bubble_outline, color: Colors.white),
+            style: IconButton.styleFrom(backgroundColor: const Color(0xD91B1E23)),
+          )
+        else
+          VideoActionButton(icon: Icons.chat_bubble_outline, label: replies,
+            onTap: () => TweetRepliesSheet.show(context, widget.tweet)),
+        SizedBox(width: compact ? 4 : 0, height: compact ? 0 : 7),
+        CastVideoButton(tweet: widget.tweet, compact: compact),
       ],
     );
   }
@@ -496,63 +463,3 @@ class _TweetTextOverlayState extends ConsumerState<TweetTextOverlay> {
   }
 }
 
-class _ActionButton extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String label;
-  final VoidCallback onTap;
-
-  const _ActionButton({
-    required this.icon,
-    this.color = Colors.white,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        width: 60,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.transparent,
-              ),
-              child: Icon(
-                icon,
-                color: color,
-                size: 32,
-                shadows: const [
-                  Shadow(
-                      offset: Offset(0, 1), blurRadius: 4, color: Colors.black),
-                ],
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                shadows: [
-                  Shadow(
-                      offset: Offset(0, 1),
-                      blurRadius: 2,
-                      color: Colors.black54),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

@@ -24,6 +24,25 @@ void main() {
     expect(container.read(videoMutedProvider), true);
   });
 
+  testWidgets('sound stays visible and usable in landscape without timeline', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    tester.view.physicalSize = const Size(800, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(UncontrolledProviderScope(container: container,
+      child: const MaterialApp(home: Scaffold(body: LocalVideoAudioOverlay(
+        visible: true, child: ColoredBox(color: Colors.black),
+      )))));
+    final control = find.byTooltip('Activer le son');
+    expect(control.hitTestable(), findsOneWidget);
+    await tester.tap(control);
+    await tester.pumpAndSettle();
+    expect(container.read(videoMutedProvider), false);
+    expect(find.byTooltip('Couper le son').hitTestable(), findsOneWidget);
+  });
+
   test('every new app provider container starts muted', () {
     final first = ProviderContainer();
     addTearDown(first.dispose);

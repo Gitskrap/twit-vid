@@ -541,8 +541,9 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
 }
 
 class CastVideoButton extends ConsumerWidget {
-  const CastVideoButton({super.key, required this.tweet});
+  const CastVideoButton({super.key, required this.tweet, this.compact = false});
   final Tweet tweet;
+  final bool compact;
 
   static Future<void>? _initializing;
 
@@ -819,6 +820,15 @@ class CastVideoButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isCastingThis = ref.watch(activeCastTweetProvider) == tweet.id;
+    if (compact) {
+      return IconButton.filledTonal(
+        tooltip: isCastingThis ? 'Chromecast connecté' : 'Caster',
+        onPressed: () => _openCastPicker(context),
+        icon: Icon(isCastingThis ? Icons.cast_connected_rounded : Icons.cast_rounded,
+          color: isCastingThis ? const Color(0xFF70F0CE) : Colors.white),
+        style: IconButton.styleFrom(backgroundColor: const Color(0xD91B1E23)),
+      );
+    }
     return InkWell(
       borderRadius: BorderRadius.circular(24),
       onTap: () => _openCastPicker(context),
