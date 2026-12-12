@@ -13,10 +13,10 @@ class PlaybackDeadline {
     _generation++;
   }
 
-  void arm(void Function() onTimeout) {
+  void arm(void Function() onTimeout, {Duration elapsed = Duration.zero}) {
     if (_timer != null) return;
     final token = generation;
-    _timer = Timer(const Duration(seconds: 6), () {
+    _timer = Timer(const Duration(seconds: 6) - elapsed, () {
       if (token != generation) return;
       _timer = null;
       onTimeout();

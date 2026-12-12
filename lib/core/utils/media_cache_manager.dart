@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 class CustomMediaCacheManager {
   static const key = 'customMediaCacheData';
   static final _repo = JsonCacheInfoRepository(databaseName: key);
+  static final _ready = _repo.open();
   static final _instance = _MediaCache(Config(
     key, stalePeriod: const Duration(days: 7), maxNrOfCacheObjects: 200,
     repo: _repo, fileService: HttpFileService(),
@@ -33,7 +34,7 @@ class CustomMediaCacheManager {
         final base = p.join((await getTemporaryDirectory()).path, key);
         if (!await Directory(base).exists()) continue;
         final manager = getInstance();
-        await _repo.open();
+        await _ready;
         final entries = <CacheFileSize>[];
         for (final item in await _repo.getAllObjects()) {
           final path = p.normalize(p.join(base, item.relativePath));
@@ -98,7 +99,7 @@ class CustomMediaCacheManager {
 }
 
 class _MediaCache extends CacheManager {
-  _MediaCache(Config config) : super(config);
+  _MediaCache(super.config);
 
   @override
   Stream<FileResponse> getFileStream(String url, {String? key,

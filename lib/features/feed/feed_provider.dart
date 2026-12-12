@@ -184,7 +184,8 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
           PrivacyDiagnostics.instance.record(DiagnosticEvent.discoveryNativeFailed);
           AppLogger.log('Discovery X query failed for $topic: $error');
         }
-        if (response.tweets.isEmpty) {
+        if (response.tweets.isEmpty && (response.cursorBottom == null ||
+            response.cursorBottom!.isEmpty || response.cursorBottom == cursor)) {
           if (!nativeFailed) PrivacyDiagnostics.instance.record(DiagnosticEvent.discoveryNativeEmpty);
           usePublic = true;
           cursor = null;
@@ -211,7 +212,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
       final next = response.cursorBottom;
       // A known exhausted cursor must not cause the same page to be
       // fetched repeatedly in one feed session.
-      final hasNext = response.tweets.isNotEmpty && next != null && next.isNotEmpty && next != cursor;
+      final hasNext = next != null && next.isNotEmpty && next != cursor;
       _discoveryFromPublic[topic] = usePublic;
       _discoveryCursorByTopic[topic] = hasNext ? next : null;
       if (hasNext) {
@@ -251,6 +252,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
     if (accepted.length < 20 && ref.mounted) {
       final before = accepted.length;
       final cached = await Repository.getCachedMediaCandidates(800,
+          excludeIds: {...queuedIdsAtStart, ..._discoverySeen, ...accepted.keys},
           avoidWatchedContent: settings.avoidWatchedContent, filters: const {MediaFilter.video});
       if (!ref.mounted) return const [];
       final matching = cachedVideosMatchingTopics(cached, topics, positiveAuthors: positiveAuthors);
@@ -284,7 +286,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
             final page = await PublicXClient().userVideos(h, cursor: prior, count: 30)
                 .timeout(const Duration(seconds: 12));
             final next = page.cursorBottom;
-            if (page.tweets.isNotEmpty && next != null && next.isNotEmpty && next != prior) {
+            if (next != null && next.isNotEmpty && next != prior) {
               _profileCursor[h] = next;
               _profileRetryAfter[h] = DateTime.now().add(const Duration(seconds: 90));
             } else {

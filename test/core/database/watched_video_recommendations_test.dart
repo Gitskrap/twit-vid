@@ -15,6 +15,18 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  test('queued rows cannot fill the whole discovery cache batch', () async {
+    final db = await Repository.database;
+    await db.delete(tableCachedMedia);
+    final queued = [for (var i = 0; i < 10; i++) clip('queued_$i', '#Nature', 30000)];
+    await Repository.insertCachedMedia([...queued, clip('new', '#Nature', 30000)]);
+    for (final avoid in [true, false]) {
+      final candidates = await Repository.getCachedMediaCandidates(1,
+          avoidWatchedContent: avoid, excludeIds: queued.map((v) => v.id).toSet());
+      expect(candidates.single.id, 'new');
+    }
+  });
+
   test('meaningfully watched videos teach recommendations locally', () async {
     final db = await Repository.database;
     await db.delete(tableCachedMedia);

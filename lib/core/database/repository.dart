@@ -460,7 +460,8 @@ class Repository {
   }
 
   static Future<List<Tweet>> getUnplayedCachedMedia(int limit,
-      {Set<MediaFilter>? filters, Set<String>? allowedHandles}) async {
+      {Set<MediaFilter>? filters, Set<String>? allowedHandles,
+      Set<String> excludeIds = const {}}) async {
     if (allowedHandles != null && allowedHandles.isEmpty) return [];
     final db = await database;
 
@@ -500,16 +501,17 @@ class Repository {
       }
     }
 
-    final List<Map<String, dynamic>> maps = await db.query(
+    final rows = await db.query(
       tableCachedMedia,
       where: whereClause,
       whereArgs: whereArgs,
       orderBy: 'last_suggested_at ASC',
-      limit: limit * 2,
+      limit: limit * 2 + excludeIds.length.clamp(0, 2000).toInt(),
     );
 
-    if (maps.isEmpty) return [];
+    if (rows.isEmpty) return [];
 
+    final maps = rows.where((row) => !excludeIds.contains(row['id'])).take(limit * 2).toList();
     final results = List.generate(maps.length, (i) {
       return Tweet(
         id: maps[i]['id'] as String,
@@ -535,13 +537,9 @@ class Repository {
       );
     });
 
-    // Mark these as suggested
-    if (results.isNotEmpty) {
-      final ids = results.map((t) => t.id).toList();
-      await markAsSuggested(ids);
-    }
-
-    return (results..shuffle()).take(limit).toList();
+    final selected = (results..shuffle()).take(limit).toList();
+    await markAsSuggested(selected.map((t) => t.id).toList());
+    return selected;
   }
 
   static Future<List<Tweet>> getCachedMediaCandidates(
@@ -549,11 +547,12 @@ class Repository {
     required bool avoidWatchedContent,
     Set<MediaFilter>? filters,
     Set<String>? allowedHandles,
+    Set<String> excludeIds = const {},
   }) async {
     if (allowedHandles != null && allowedHandles.isEmpty) return [];
     if (avoidWatchedContent) {
       return getUnplayedCachedMedia(limit,
-          filters: filters, allowedHandles: allowedHandles);
+          filters: filters, allowedHandles: allowedHandles, excludeIds: excludeIds);
     }
 
     final db = await database;
@@ -594,14 +593,15 @@ class Repository {
           ? '(duration_ms IS NULL OR duration_ms > 15000)'
           : '$whereClause AND (duration_ms IS NULL OR duration_ms > 15000)';
     }
-    final List<Map<String, dynamic>> maps = await db.query(
+    final rows = await db.query(
       tableCachedMedia,
       where: whereClause,
       whereArgs: whereArgs,
       orderBy: 'last_suggested_at ASC',
-      limit: limit * 2, // Fetch more to allow for shuffling
+      limit: limit * 2 + excludeIds.length.clamp(0, 2000).toInt(), // Fetch more to allow for shuffling
     );
 
+    final maps = rows.where((row) => !excludeIds.contains(row['id'])).take(limit * 2).toList();
     final results = List.generate(maps.length, (i) {
       return Tweet(
         id: maps[i]['id'] as String,
@@ -627,26 +627,21 @@ class Repository {
       );
     });
 
-    // Mark these as suggested so they go to the back of the queue
-    if (results.isNotEmpty) {
-      final ids = results.map((t) => t.id).toList();
-      await markAsSuggested(ids);
-    }
-
-    return (results..shuffle()).take(limit).toList();
+    final selected = (results..shuffle()).take(limit).toList();
+    await markAsSuggested(selected.map((t) => t.id).toList());
+    return selected;
   }
 
   static Future<void> markAsSuggested(List<String> ids) async {
+    if (ids.isEmpty) return;
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
     final batch = db.batch();
-    for (final id in ids) {
-      batch.update(
-        tableCachedMedia,
-        {'last_suggested_at': now},
-        where: 'id = ?',
-        whereArgs: [id],
-      );
+    for (var start = 0; start < ids.length; start += 400) {
+      final chunk = ids.skip(start).take(400).toList();
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      batch.update(tableCachedMedia, {'last_suggested_at': now},
+          where: 'id IN ($placeholders)', whereArgs: chunk);
     }
     await batch.commit(noResult: true);
   }
