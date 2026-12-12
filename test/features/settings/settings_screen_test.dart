@@ -53,6 +53,8 @@ void main() {
     });
 
     testWidgets('navigation to storage works', (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(450, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         ProviderScope(
           overrides: [

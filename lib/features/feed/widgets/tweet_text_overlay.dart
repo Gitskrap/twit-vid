@@ -10,6 +10,7 @@ import '../../../core/database/entities.dart';
 import '../../subscriptions/subscription_list_screen.dart';
 import 'package:flutter/foundation.dart';
 import '../../player/widgets/video_reaction_button.dart';
+import '../../player/widgets/video_download_button.dart';
 import '../persistent_fullscreen_provider.dart';
 import '../tweet_detail_screen.dart';
 
@@ -52,6 +53,7 @@ class _TweetTextOverlayState extends ConsumerState<TweetTextOverlay> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              VideoDownloadButton(tweet: widget.tweet),
               if (widget.onFullscreen != null) ...[
                 IconButton.filledTonal(
                   tooltip: immersive ? 'Quitter le plein écran'

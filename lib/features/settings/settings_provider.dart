@@ -1,3 +1,4 @@
+import '../../core/utils/media_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -217,6 +218,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
 
     final isListView = _prefs.getBool('isListView') ?? false;
     final mediaCacheSizeMB = _prefs.getInt('mediaCacheSizeMB') ?? 250;
+    CustomMediaCacheManager.setLimitMB(mediaCacheSizeMB);
 
     final syncInterval = _prefs.getInt('syncInterval') ?? 15;
     final syncBatchSize = _prefs.getInt('syncBatchSize') ?? 10;
@@ -315,6 +317,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
   void updateMediaCacheSize(int megabytes) {
     state = state.copyWith(mediaCacheSizeMB: megabytes);
     _prefs.setInt('mediaCacheSizeMB', megabytes);
+    CustomMediaCacheManager.setLimitMB(megabytes);
   }
 
   void updateSyncInterval(int minutes) {

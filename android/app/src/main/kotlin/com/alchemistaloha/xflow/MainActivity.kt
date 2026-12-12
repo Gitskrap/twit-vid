@@ -1,5 +1,6 @@
 package com.alchemistaloha.xflow
 
+import android.app.DownloadManager
 import android.os.SystemClock
 import android.os.Build
 import android.content.Intent
@@ -79,6 +80,35 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "fr.twittervideo.client/media").setMethodCallHandler { call, result ->
+            if (call.method != "downloadMp4") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            try {
+                val url = java.net.URI(call.arguments as String)
+                require(url.scheme == "https" && url.host == "video.twimg.com" &&
+                    url.userInfo == null && (url.port == -1 || url.port == 443) &&
+                    url.path.endsWith(".mp4", ignoreCase = true))
+                val name = "Twit-Vid-" + System.currentTimeMillis() + ".mp4"
+                val request = DownloadManager.Request(Uri.parse(url.toASCIIString()))
+                    .setTitle(name)
+                    .setMimeType("video/mp4")
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                val publicFolder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                if (publicFolder) {
+                    request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                } else {
+                    request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name)
+                }
+                val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+                require(manager.enqueue(request) >= 0)
+                result.success(if (publicFolder) "public" else "app")
+            } catch (_: Exception) {
+                result.error("download", "Could not enqueue video", null)
+            }
+        }
         castLifecycleChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "fr.twittervideo.client/cast_lifecycle").also { channel ->
             CastKeepAliveService.listener = { event -> channel.invokeMethod(event, null) }

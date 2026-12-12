@@ -1,5 +1,7 @@
 import 'dart:async';
 import '../temporary_playback_failures.dart';
+import '../playback_deadline.dart';
+import 'video_download_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -74,18 +76,19 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
   int _recordedWatchSeconds = 0;
   int? _resolvedDurationMs;
   int? _persistedDurationMs;
-  Timer? _durationValidationTimer;
+  bool? _manualPlay;
+  bool? _lastAutoplay;
+  bool get _wantsPlayback => _manualPlay ?? ref.read(settingsProvider).autoplay;
   bool _shortSkipped = false;
   bool _retryInFlight = false;
   bool _failureReported = false;
   bool _playbackStarted = false;
   Stopwatch? _startupClock;
-  Timer? _startupTimer;
+  final _deadline = PlaybackDeadline();
   Player? _subscribedPlayer;
 
   void _resetStartup() {
-    _startupTimer?.cancel();
-    _startupTimer = null;
+    _deadline.invalidate();
     _startupClock = null;
     _playbackStarted = false;
     _failureReported = false;
@@ -93,31 +96,55 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
   }
 
   void _armStartup(Player player) {
-    if (_startupClock != null || _failureReported || _playbackStarted || !widget.isVisible) return;
+    if (_startupClock != null || _failureReported || _shortSkipped ||
+        _retryInFlight || _playbackStarted || !widget.isVisible || !_wantsPlayback) return;
     _startupClock = Stopwatch()..start();
-    _startupTimer = Timer(const Duration(seconds: 6), () {
-      if (!mounted || !widget.isVisible || _playbackStarted ||
-          !identical(_subscribedPlayer, player) || !ref.read(settingsProvider).autoplay) return;
+    _deadline.arm(() {
+      if (!mounted || !widget.isVisible || _playbackStarted || _retryInFlight ||
+          !identical(_subscribedPlayer, player) || !_wantsPlayback ||
+          ref.read(activeCastTweetProvider) != null) return;
       PrivacyDiagnostics.instance.record(DiagnosticEvent.videoStartupTimeout);
-      if (_retryInFlight) return;
       unawaited(_handleError(null));
     });
   }
 
+  void _toggleLocalPlayback() {
+    if (!mounted || !widget.isVisible || ref.read(activeCastTweetProvider) != null) return;
+    final play = !_wantsPlayback;
+    setState(() {
+      _manualPlay = play;
+      _resetStartup();
+      _retryCount = 0;
+    });
+  }
+
+  Widget _manualButton() => Center(
+    child: IconButton.filledTonal(
+      onPressed: _toggleLocalPlayback,
+      tooltip: _wantsPlayback ? 'Pause' : 'Lecture',
+      icon: Icon(_wantsPlayback ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          size: 36, color: Colors.white),
+      style: IconButton.styleFrom(backgroundColor: const Color(0xD91B1E23)),
+    ),
+  );
+
   void _reportFailure() {
     if (!mounted || !widget.isVisible || _failureReported || _shortSkipped) return;
     _failureReported = true;
-    _startupTimer?.cancel();
+    if (widget.requireLongVideo && (_resolvedDurationMs ?? widget.tweet.durationMs ?? 0) <= 0) {
+      PrivacyDiagnostics.instance.record(DiagnosticEvent.videoDurationUnknown);
+    }
+    _deadline.invalidate();
     PrivacyDiagnostics.instance.record(DiagnosticEvent.videoPlaybackFailed);
     temporaryPlaybackFailures.mark(widget.tweet.id);
     PrivacyDiagnostics.instance.record(DiagnosticEvent.videoTemporaryQuarantine);
     widget.onPlaybackError?.call();
   }
 
-  void _skipShortOrUnknownVideo() {
+  void _skipShortVideo() {
     if (!mounted || !widget.isVisible || _shortSkipped) return;
     _shortSkipped = true;
-    _startupTimer?.cancel();
+    _deadline.invalidate();
     PrivacyDiagnostics.instance.record(DiagnosticEvent.videoSkippedTooShort);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && widget.isVisible) (widget.onInvalidDuration ?? widget.onPlaybackError)?.call();
@@ -135,7 +162,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
       if (mounted && widget.isVisible && player.state.playing &&
           !_playbackStarted && _startupClock != null && position > Duration.zero) {
         _playbackStarted = true;
-        _startupTimer?.cancel();
+        _deadline.invalidate();
         final latency = _startupClock!.elapsedMilliseconds;
         PrivacyDiagnostics.instance.record(DiagnosticEvent.videoPlaybackStarted,
             durationMs: latency);
@@ -172,10 +199,10 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
   void didUpdateWidget(TiktokMediaContainer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.tweet.id != widget.tweet.id) {
+      _manualPlay = null;
       _errorSubscription?.cancel();
       _completedSubscription?.cancel();
       _watchPositionSubscription?.cancel();
-      _durationValidationTimer?.cancel();
       _errorSubscription = null;
       _completedSubscription = null;
       _watchPositionSubscription = null;
@@ -191,6 +218,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
       _retryCount = 0;
     }
     if (!oldWidget.isVisible && widget.isVisible) {
+      _manualPlay = null;
       _isAutoFullscreenDone = false;
       _resetStartup();
       _retryCount = 0;
@@ -200,8 +228,6 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
       _recordedWatchSeconds = 0;
     } else if (oldWidget.isVisible && !widget.isVisible) {
       _resetStartup();
-      _durationValidationTimer?.cancel();
-      _durationValidationTimer = null;
       _previousWatchPosition = null;
       _watchedMs = 0;
     }
@@ -212,8 +238,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
     _errorSubscription?.cancel();
     _completedSubscription?.cancel();
     _watchPositionSubscription?.cancel();
-    _durationValidationTimer?.cancel();
-    _startupTimer?.cancel();
+    _deadline.invalidate();
     super.dispose();
   }
 
@@ -227,10 +252,11 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
       await state.exitFullscreen();
     }
 
+    if (!mounted || !widget.isVisible || ref.read(activeCastTweetProvider) != null) return;
     final settings = ref.read(settingsProvider);
     switch (settings.videoEndAction) {
       case VideoEndAction.pause:
-        // Already stopped at the end
+        if (mounted) setState(() => _manualPlay = false);
         break;
       case VideoEndAction.replay:
         final pool = ref.read(playerPoolProvider);
@@ -247,46 +273,48 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
 
   Future<void> _handleError(dynamic error) async {
     if (!mounted || !widget.isVisible || ref.read(activeCastTweetProvider) != null ||
-        _retryInFlight || _failureReported ||
+        !_wantsPlayback || _retryInFlight || _failureReported ||
         _shortSkipped) return;
     final player = _subscribedPlayer;
     final id = widget.tweet.id;
     if (player == null) return;
     final settings = ref.read(settingsProvider);
-    PrivacyDiagnostics.instance.record(DiagnosticEvent.videoPlayerStreamError);
+    if (error != null) PrivacyDiagnostics.instance.record(DiagnosticEvent.videoPlayerStreamError);
     if (_retryCount >= settings.playbackRetryLimit) {
       _reportFailure();
       return;
     }
+    _deadline.invalidate();
+    _startupClock = null;
+    _playbackStarted = false;
+    final token = _deadline.generation;
+    bool current() => mounted && widget.isVisible && widget.tweet.id == id &&
+        identical(player, _subscribedPlayer) && token == _deadline.generation &&
+        ref.read(activeCastTweetProvider) == null && !_shortSkipped;
     _retryInFlight = true;
     _retryCount++;
     PrivacyDiagnostics.instance.record(DiagnosticEvent.videoPlaybackRetry);
     try {
       final urls = widget.tweet.mediaUrls;
       if (urls.isEmpty) { _reportFailure(); return; }
-      // Retry with another available bitrate/URL if possible, otherwise reopen.
       await player.open(Media(urls[_retryCount % urls.length]), play: false)
           .timeout(const Duration(seconds: 6));
-      if (mounted && widget.isVisible && widget.tweet.id == id && identical(_subscribedPlayer, player)) {
-        final duration = player.state.duration.inMilliseconds;
-        if (widget.requireLongVideo && duration > 0 && duration <= 15000) {
-          _skipShortOrUnknownVideo();
-          return;
-        }
-        _startupClock = null;
-        if (settings.autoplay && (!widget.requireLongVideo || duration > 15000 || (widget.tweet.durationMs ?? 0) > 15000)) {
-          await player.play();
-        }
-        _armStartup(player);
+      if (!current()) return;
+      final duration = player.state.duration.inMilliseconds;
+      if (widget.requireLongVideo && duration > 0 && duration <= 15000) {
+        _skipShortVideo();
       }
-    } catch (_) {
-      if (mounted && widget.tweet.id == id &&
-          identical(_subscribedPlayer, player)) _reportFailure();
+      // The next build will validate duration and start once, in that order.
+    } catch (failure) {
+      if (!current()) return;
+      _retryInFlight = false;
+      if (_retryCount < settings.playbackRetryLimit) {
+        await _handleError(failure);
+      } else {
+        _reportFailure();
+      }
     } finally {
-      if (mounted && widget.tweet.id == id &&
-          identical(_subscribedPlayer, player)) {
-        setState(() => _retryInFlight = false);
-      }
+      if (current()) setState(() => _retryInFlight = false);
     }
   }
 
@@ -315,7 +343,9 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
   @override
   Widget build(BuildContext context) => VideoReactionSwipe(
     key: ValueKey(widget.tweet.id),
-    enabled: widget.isVisible && widget.tweet.isVideo && widget.onLikeAdvance != null,
+    enabled: widget.isVisible && widget.tweet.isVideo && widget.onLikeAdvance != null &&
+        (ref.watch(activeCastTweetProvider) == null ||
+          ref.read(activeCastTweetProvider) == widget.tweet.id),
     onReaction: _handleSwipeReaction,
     child: LocalVideoAudioOverlay(
       visible: widget.isVisible && widget.tweet.isVideo &&
@@ -371,10 +401,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
     final instance = pool[widget.tweet.id];
     final cast = ref.watch(activeCastTweetProvider);
     if (cast != null && cast != '__diagnostic__') {
-      _startupTimer?.cancel();
-      _startupClock = null;
-      _durationValidationTimer?.cancel();
-      _durationValidationTimer = null;
+      _resetStartup();
       if (instance?.player.state.playing == true) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(instance!.player.pause());
@@ -385,6 +412,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
         const ColoredBox(color: Colors.black),
         if (widget.tweet.thumbnailUrl?.isNotEmpty == true)
           CachedNetworkImage(imageUrl: widget.tweet.thumbnailUrl!,
+              cacheManager: CustomMediaCacheManager.getInstance(),
               fit: BoxFit.contain,
               errorWidget: (_, _, _) => const SizedBox.shrink()),
         if (!isCurrentCast)
@@ -425,11 +453,15 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
     final settings = ref.watch(settingsProvider);
     final videoUiHidden = ref.watch(videoUiHiddenProvider);
     _trackActualWatchTime(instance.player);
-    if (widget.isVisible && settings.autoplay) {
+    if (_lastAutoplay != null && settings.autoplay != _lastAutoplay) {
+      _manualPlay = null;
+      _resetStartup();
+    }
+    _lastAutoplay = settings.autoplay;
+    if (widget.isVisible && _wantsPlayback) {
       _armStartup(instance.player);
     } else {
-      _startupTimer?.cancel();
-      _startupTimer = null;
+      _deadline.invalidate();
       _startupClock = null;
     }
     return StreamBuilder<Duration>(
@@ -449,35 +481,26 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
         if (widget.requireLongVideo && !isValidatedLong) {
           if (durationMs != null && durationMs > 0 &&
               durationMs <= 15000) {
-            _durationValidationTimer?.cancel();
-            _durationValidationTimer = null;
-            _skipShortOrUnknownVideo();
-          } else if (widget.isVisible && _durationValidationTimer == null) {
-            // Unknown durations are not allowed through on faith. Give
-            // media_kit time to probe the file, otherwise skip it.
-            _durationValidationTimer = Timer(const Duration(seconds: 6), () {
-              _durationValidationTimer = null;
-              PrivacyDiagnostics.instance.record(
-                  DiagnosticEvent.videoDurationUnknown);
-              _skipShortOrUnknownVideo();
-            });
+            _skipShortVideo();
           }
           if (instance.player.state.playing) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) unawaited(instance.player.pause());
             });
           }
+          if (widget.isVisible && !_wantsPlayback && !_shortSkipped) {
+            return _manualButton();
+          }
           return const Center(child: CircularProgressIndicator());
         }
 
-        _durationValidationTimer?.cancel();
-        _durationValidationTimer = null;
-        final shouldPlay = widget.isVisible && settings.autoplay && !_retryInFlight && !_failureReported && !_shortSkipped;
+        final shouldPlay = widget.isVisible && _wantsPlayback && !_retryInFlight && !_failureReported && !_shortSkipped;
         if (instance.player.state.playing != shouldPlay) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
+            if (!mounted || instance.disposed || !identical(instance.player, _subscribedPlayer) ||
+                ref.read(activeCastTweetProvider) != null) return;
             final nowShouldPlay =
-                widget.isVisible && ref.read(settingsProvider).autoplay && !_retryInFlight && !_failureReported && !_shortSkipped;
+                widget.isVisible && _wantsPlayback && !_retryInFlight && !_failureReported && !_shortSkipped;
             if (nowShouldPlay && !instance.player.state.playing) {
               unawaited(instance.player.play());
             } else if (!nowShouldPlay && instance.player.state.playing) {
@@ -504,7 +527,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
                   const Icon(Icons.error_outline,
                       color: Colors.white70, size: 48),
                   const SizedBox(height: 16),
-                  const Text('Playback failed. Moving to next...',
+                  const Text('Lecture impossible. Passage à la vidéo suivante…',
                       style: TextStyle(color: Colors.white70)),
 
                 ],
@@ -622,8 +645,9 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
                                   const MaterialSeekBar(),
                                   Row(
                                     children: [
-                                      const MaterialPositionIndicator(),
-                                      const Spacer(),
+                                      const Expanded(child: FittedBox(fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft, child: MaterialPositionIndicator())),
+                                      VideoDownloadButton(tweet: widget.tweet),
                                       const VideoAudioButton(),
                                       VideoReactionButton(tweet: widget.tweet, compact: true),
                                       VideoReactionButton(tweet: widget.tweet, compact: true,
@@ -694,6 +718,11 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
                   ),
                 ),
               ),
+              if (widget.isVisible && !_wantsPlayback)
+                Positioned.fill(child: _manualButton()),
+              if (widget.isVisible && !settings.autoplay && _wantsPlayback && !videoUiHidden)
+                Positioned(left: 12, bottom: MediaQuery.paddingOf(context).bottom + 84,
+                    child: _manualButton()),
               // A visible, interactive timeline sits above Android's
               // gesture-navigation inset and takes horizontal drag gestures.
               if (!videoUiHidden && widget.isVisible)
