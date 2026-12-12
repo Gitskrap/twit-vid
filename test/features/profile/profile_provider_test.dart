@@ -1,4 +1,6 @@
 import '../../fake_account.dart';
+import 'package:xflow/features/feed/local_video_reactions_provider.dart';
+import 'package:xflow/features/feed/page_source.dart';
 import 'package:xflow/core/client/account_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +32,47 @@ void main() {
   });
 
   group('UserMediaNotifier Tests', () {
+    test('a cursor belongs only to its source', () {
+      for (final source in PageSource.values) {
+        final PageCursor cursor = (source: source, token: 'opaque');
+        for (final other in PageSource.values) {
+          expect(cursor.forSource(other), source == other ? 'opaque' : null);
+        }
+      }
+    });
+
+    test('dislike survives refresh and timeline cursor never crosses to search', () async {
+      Tweet clip(String id) => Tweet(id: id, text: '', userHandle: '@pager',
+          mediaUrls: ['https://video.twimg.com/$id.mp4'], isVideo: true);
+      final first = clip('pager_one');
+      await Repository.clearLocalVideoReactions();
+      mockClient.profileByScreenName['pager'] =
+          Subscription(id: 'pager_id', screenName: 'pager', name: 'Pager');
+      mockClient.timelineByUserId['pager_id'] = Future.value(
+          TweetResponse(tweets: [first], cursorBottom: 'from_timeline'));
+      final container = ProviderContainer(overrides: [
+        accountProvider.overrideWith(FakeSignedIn.new),
+        twitterClientProvider.overrideWithValue(mockClient),
+      ]);
+      addTearDown(container.dispose);
+      final provider = userMediaNotifierProvider('pager');
+      await container.read(provider.future);
+      await _waitFor(() => container.read(provider).value?.isRefreshing == false);
+      final notifier = container.read(provider.notifier);
+      await container.read(localVideoReactionsProvider.notifier).reject(first);
+      notifier.removeVideo(first.id);
+      mockClient.timelineByUserId['pager_id'] = Future.value(TweetResponse(tweets: []));
+      mockClient.timelineByScreenName['pager'] = Future.value(
+          TweetResponse(tweets: [first, clip('pager_two')], cursorBottom: 'from_search'));
+      await notifier.fetchMore();
+      expect(mockClient.searchCursors, [null]);
+      await notifier.fetchMore();
+      expect(mockClient.searchCursors, [null, 'from_search']);
+      expect(container.read(provider).value!.cursorBottom, isNull);
+      await notifier.refresh();
+      expect(container.read(provider).value!.tweets.map((v) => v.id), ['pager_two']);
+    });
+
     test('loads from cache and then merges API data', () async {
       final localTweet = Tweet(
         id: 'local_1',
@@ -150,6 +193,7 @@ class TestTwitterClient extends TwitterClient {
   final profileByScreenName = <String, Subscription?>{};
   final timelineByUserId = <String, Future<TweetResponse>>{};
   final timelineByScreenName = <String, Future<TweetResponse>>{};
+  final searchCursors = <String?>[];
   final fetchUserTimelineByScreenNameCalls = <String>[];
 
   @override
@@ -174,6 +218,7 @@ class TestTwitterClient extends TwitterClient {
     String? cursor,
     int cooldownMinutes = 15,
   }) async {
+    searchCursors.add(cursor);
     fetchUserTimelineByScreenNameCalls.add(screenName);
     return timelineByScreenName[screenName] ??
         Future.value(TweetResponse(tweets: []));

@@ -67,6 +67,36 @@ class _UserMediaFeedScreenState extends ConsumerState<UserMediaFeedScreen> {
     }
   }
 
+  void _removeVideo(String id, int index, {required bool rejected}) {
+    if (!mounted || index != _currentIndex) return;
+    final provider = userMediaNotifierProvider(widget.screenName);
+    final before = ref.read(provider).value?.tweets ?? const <Tweet>[];
+    if (index >= before.length || before[index].id != id) return;
+    final notifier = ref.read(provider.notifier);
+    if (rejected) {
+      notifier.removeVideo(id);
+    } else {
+      notifier.excludeInvalidDuration(id);
+    }
+    final remaining = ref.read(provider).value?.tweets ?? const <Tweet>[];
+    setState(() => _currentIndex = remaining.isEmpty ? 0 :
+        index.clamp(0, remaining.length - 1).toInt());
+    final cast = ref.read(activeCastTweetProvider.notifier);
+    if (remaining.isNotEmpty) {
+      cast.selectFromPhone(remaining[_currentIndex], remaining);
+    } else if (ref.read(activeCastTweetProvider) == id) {
+      unawaited(cast.stop().catchError((Object _) {}));
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (remaining.isNotEmpty && _pageController.hasClients) {
+        _pageController.jumpToPage(_currentIndex);
+      }
+      _managePool();
+    });
+    if (remaining.length - _currentIndex < 4) unawaited(notifier.fetchMore());
+  }
+
   void _handleScroll() {
     if (!_pageController.hasClients) return;
     final page = _pageController.page?.round() ?? 0;
@@ -237,21 +267,8 @@ class _UserMediaFeedScreenState extends ConsumerState<UserMediaFeedScreen> {
                     tweet: tweet,
                     isVisible: index == _currentIndex,
                     onLikeAdvance: () => unawaited(_advanceAfterReaction(tweet.id, index).catchError((Object _) {})),
-                    onInvalidDuration: () {
-                      if (!mounted || index != _currentIndex) return;
-                      final id = tweets[index].id;
-                      ref.read(userMediaNotifierProvider(widget.screenName).notifier).excludeInvalidDuration(id);
-                      final remaining = ref.read(userMediaNotifierProvider(widget.screenName)).value?.tweets ?? const <Tweet>[];
-                      setState(() => _currentIndex = remaining.isEmpty ? 0 : index.clamp(0, remaining.length - 1).toInt());
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (!mounted) return;
-                        if (remaining.isNotEmpty && _pageController.hasClients) _pageController.jumpToPage(_currentIndex);
-                        _managePool();
-                      });
-                      if (remaining.length - _currentIndex < 4) {
-                        unawaited(ref.read(userMediaNotifierProvider(widget.screenName).notifier).fetchMore());
-                      }
-                    },
+                    onDislike: () => _removeVideo(tweet.id, index, rejected: true),
+                    onInvalidDuration: () => _removeVideo(tweet.id, index, rejected: false),
                     onPlaybackError: () {
                       if (index == _currentIndex && mounted) {
                         Future.delayed(
@@ -307,6 +324,7 @@ class UserMediaFeedItem extends StatelessWidget {
   final Tweet tweet;
   final bool isVisible;
   final bool autoFullscreen;
+  final VoidCallback? onDislike;
   final VoidCallback? onInvalidDuration;
   final VoidCallback? onPlaybackError;
   final VoidCallback? onLikeAdvance;
@@ -316,6 +334,7 @@ class UserMediaFeedItem extends StatelessWidget {
     required this.tweet,
     required this.isVisible,
     this.autoFullscreen = false,
+    this.onDislike,
     this.onInvalidDuration,
     this.onPlaybackError,
     this.onLikeAdvance,
@@ -328,10 +347,12 @@ class UserMediaFeedItem extends StatelessWidget {
       isVisible: isVisible,
       autoFullscreen: autoFullscreen,
       requireLongVideo: true,
+      onDislike: onDislike,
       onInvalidDuration: onInvalidDuration,
       overlayBuilder: (context, onFullscreen, isFullscreen) => TweetTextOverlay(
         tweet: tweet,
         onFullscreen: onFullscreen,
+        onDislike: onDislike,
         isFullscreen: isFullscreen,
       ),
       onPlaybackError: onPlaybackError,
