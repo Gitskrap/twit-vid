@@ -12,6 +12,28 @@ Tweet video(String id, {int? lengthMs = 40000, bool video = true}) => Tweet(
 );
 
 void main() {
+  test('A to B to A cancels the late B confirmation', () async {
+    final selections = CastSelections();
+    expect(selections.request('a', confirmed: 'a', busy: false), isFalse);
+    expect(selections.request('b', confirmed: 'a', busy: false), isTrue);
+    final loadingB = selections.revision;
+    final interrupted = selections.interrupted;
+    expect(selections.request('a', confirmed: 'a', busy: true), isTrue);
+    await interrupted;
+    expect(loadingB, isNot(selections.revision));
+    final last = selections.revision;
+    selections.invalidate();
+    expect(last, isNot(selections.revision));
+  });
+
+  test('automatic Cast verifies uncertain duration and rejects timeouts', () async {
+    final unknown = video('unknown', lengthMs: null);
+    expect(await canAutoCast(unknown, (_) async => null), isFalse);
+    expect(await canAutoCast(unknown, (_) async => 15000), isFalse);
+    expect(await canAutoCast(unknown, (_) async => 15001), isTrue);
+    expect(await canAutoCast(video('known'), (_) => throw StateError('unneeded')), isTrue);
+  });
+
   test('old or premature media finishes never advance Cast', () {
     bool finish({bool loading = false, bool confirmed = true, int? expected = 2,
       int reported = 2, bool idle = true, bool finished = true}) =>

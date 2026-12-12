@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../core/models/tweet.dart';
 import '../player/verified_video_durations.dart';
 import '../player/temporary_playback_failures.dart';
@@ -38,3 +39,32 @@ bool isConfirmedCastFinish({
   required bool finished,
 }) => !loading && confirmedPlaying && expectedSession != null &&
     expectedSession == reportedSession && idle && finished;
+
+/// The receiver still shows the previous item while LOAD is pending. A
+/// request to return to that item must supersede the in-flight selection.
+class CastSelections {
+  int _revision = 0;
+  Completer<void>? _interrupted;
+  int get revision => _revision;
+  Future<void> get interrupted => (_interrupted ??= Completer<void>()).future;
+
+  bool request(String id, {required String? confirmed, required bool busy}) {
+    if (!busy && id == confirmed) return false;
+    invalidate();
+    return true;
+  }
+
+  void invalidate() {
+    _revision++;
+    _interrupted?.complete();
+    _interrupted = null;
+  }
+}
+
+Future<bool> canAutoCast(Tweet video, Future<int?> Function(Tweet) measure) async {
+  if (temporaryPlaybackFailures.contains(video.id)) return false;
+  final duration = verifiedVideoDurations.measured(video.id) ?? video.durationMs;
+  if (duration != null && duration > 0) return duration > 15000;
+  final actual = await measure(video);
+  return actual != null && actual > 15000;
+}

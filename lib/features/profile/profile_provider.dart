@@ -71,7 +71,8 @@ class UserMediaNotifier extends AsyncNotifier<FeedState> {
   @override
   FutureOr<FeedState> build() async {
     final client = ref.watch(twitterClientProvider);
-    final settings = ref.watch(settingsProvider);
+    ref.watch(settingsProvider.select((s) => (s.loadBatchSize, s.cooldownDuration)));
+    final settings = ref.read(settingsProvider);
     ref.watch(accountProvider);
     final epoch = ++_epoch;
     await ref.read(localVideoReactionsProvider.future);

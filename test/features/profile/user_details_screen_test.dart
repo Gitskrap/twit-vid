@@ -14,6 +14,12 @@ import 'package:xflow/core/database/repository.dart';
 import 'package:xflow/core/database/entities.dart';
 import 'package:xflow/core/models/tweet.dart';
 
+class FakeMedia extends UserMediaNotifier {
+  FakeMedia() : super('testuser');
+  @override
+  Future<FeedState> build() async => FeedState(tweets: []);
+}
+
 class SubscriptionListNotifierMock extends SubscriptionListNotifier {
   @override
   SubscriptionListState build() {
@@ -101,6 +107,7 @@ void main() {
         overrides: [
           accountProvider.overrideWith(FakeSignedIn.new),
           twitterClientProvider.overrideWithValue(mockClient),
+          userMediaNotifierProvider(testHandle).overrideWith(FakeMedia.new),
           subscriptionListProvider
               .overrideWith(() => SubscriptionListNotifierMock()),
         ],

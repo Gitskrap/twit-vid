@@ -57,7 +57,8 @@ void main() {
       addTearDown(container.dispose);
       final provider = userMediaNotifierProvider('pager');
       await container.read(provider.future);
-      await _waitFor(() => container.read(provider).value?.isRefreshing == false);
+      await _waitFor(() =>
+          container.read(provider).value?.cursorBottom == 'from_timeline');
       final notifier = container.read(provider.notifier);
       await container.read(localVideoReactionsProvider.notifier).reject(first);
       notifier.removeVideo(first.id);

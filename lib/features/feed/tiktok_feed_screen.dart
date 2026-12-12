@@ -32,6 +32,23 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
   final PageController _pageController = PageController();
   int _currentIndex = 0;
   bool _poolUpdateScheduled = false;
+  bool _restoreCast = true;
+
+  void _alignWithReceiver(String id) {
+    if (!mounted || !_feedActive() || !_pageController.hasClients ||
+        ref.read(activeCastTweetProvider) != id ||
+        ref.read(activeCastTweetProvider.notifier).changingSelection) return;
+    final items = ref.read(feedNotifierProvider).value?.tweets ?? const <Tweet>[];
+    final target = items.indexWhere((item) => item.id == id);
+    if (target < 0) return;
+    _restoreCast = false;
+    if (_currentIndex == target && _pageController.page?.round() == target) return;
+    _advanceTimer?.cancel();
+    _pendingAdvanceId = null;
+    setState(() => _currentIndex = target);
+    _pageController.jumpToPage(target);
+    PrivacyDiagnostics.instance.record(DiagnosticEvent.castPhoneAligned);
+  }
   String? _lastMarkedVideoId;
   static const int _reserveTarget = 30;
   static const int _refillThreshold = 40;
@@ -185,6 +202,14 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
       _poolUpdateScheduled = false;
       if (mounted) {
         if (!_feedActive()) return;
+        if (_restoreCast) {
+          final castId = ref.read(activeCastTweetProvider);
+          if (castId == null || castId == '__diagnostic__') {
+            _restoreCast = false;
+          } else {
+            _alignWithReceiver(castId);
+          }
+        }
         _managePool();
         final tweets = ref.read(feedNotifierProvider).value?.tweets;
         if (tweets != null && _currentIndex < tweets.length) {
@@ -192,6 +217,8 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
           // The first video counts as viewed too; it was never marked when
           // the user opened the app without swiping.
           final visibleId = tweets[_currentIndex].id;
+          final active = ref.read(activeCastTweetProvider);
+          if (active != null && active != visibleId) return;
           if (_lastMarkedVideoId != visibleId) {
             _lastMarkedVideoId = visibleId;
             unawaited(Repository.markMediaAsPlayed(visibleId,
@@ -227,30 +254,15 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
     ref.listen(activeCastTweetProvider, (previous, next) {
       if (next == null || previous == next) return;
       if (!_feedActive()) return;
-      final items = ref.read(feedNotifierProvider).value?.tweets ?? const <Tweet>[];
-      final index = items.indexWhere((item) => item.id == next);
-      if (index < 0) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_pageController.hasClients) return;
-        _pageController.jumpToPage(index);
-        setState(() => _currentIndex = index);
-        PrivacyDiagnostics.instance.record(DiagnosticEvent.castPhoneAligned);
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _alignWithReceiver(next));
+      WidgetsBinding.instance.ensureVisualUpdate();
     });
     ref.listen(lifecycleProvider, (_, next) {
       if (next != AppLifecycle.resumed || !_feedActive()) return;
       final castId = ref.read(activeCastTweetProvider);
       if (castId == null) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_feedActive() || !_pageController.hasClients ||
-            ref.read(activeCastTweetProvider) != castId) return;
-        final index = ref.read(feedNotifierProvider).value?.tweets.indexWhere((v) => v.id == castId) ?? -1;
-        if (index >= 0 && index != _currentIndex) {
-          _pageController.jumpToPage(index);
-          setState(() => _currentIndex = index);
-          PrivacyDiagnostics.instance.record(DiagnosticEvent.castPhoneAligned);
-        }
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _alignWithReceiver(castId));
+      WidgetsBinding.instance.ensureVisualUpdate();
     });
     final account = ref.watch(accountProvider);
     final videoUiHidden = ref.watch(videoUiHiddenProvider);
@@ -420,7 +432,11 @@ class _TiktokFeedScreenState extends ConsumerState<TiktokFeedScreen> {
                         .value?.tweets ?? const <Tweet>[];
                     if (after.isEmpty) {
                       setState(() => _currentIndex = 0);
+                      if (ref.read(activeCastTweetProvider) == rejectedId) {
+                        unawaited(ref.read(activeCastTweetProvider.notifier).stop().catchError((Object _) {}));
+                      }
                     } else if (index >= after.length) {
+                      ref.read(activeCastTweetProvider.notifier).selectFromPhone(after.last, after);
                       // Last item removed: clamp to a valid page.
                       WidgetsBinding.instance.addPostFrameCallback((_) {
                         if (!mounted || !_pageController.hasClients) return;
