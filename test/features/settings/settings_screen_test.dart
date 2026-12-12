@@ -29,11 +29,12 @@ void main() {
     });
 
     testWidgets('renders all settings options', (WidgetTester tester) async {
-      await tester.runAsync(() async {
+
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
               settingsProvider.overrideWith(() => MockSettingsNotifier()),
+            savedAccountsProvider.overrideWith((ref) async => <Account>[]),
             ],
             child: const MaterialApp(
               home: SettingsScreen(),
@@ -49,14 +50,16 @@ void main() {
         // Scroll to find Data & Storage
         await tester.scrollUntilVisible(find.text('Data & Storage'), 100);
         expect(find.text('Background Fetch'), findsOneWidget);
-      });
     });
 
     testWidgets('navigation to storage works', (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(450, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             settingsProvider.overrideWith(() => MockSettingsNotifier()),
+            savedAccountsProvider.overrideWith((ref) async => <Account>[]),
           ],
           child: const MaterialApp(
             home: SettingsScreen(),
@@ -74,13 +77,14 @@ void main() {
       expect(find.byType(Slider), findsAtLeastNWidgets(1));
     });
 
-    testWidgets('diagnostics page only exposes app logs', (
+    testWidgets('raw logs have an explicit warning', (
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             settingsProvider.overrideWith(() => MockSettingsNotifier()),
+            savedAccountsProvider.overrideWith((ref) async => <Account>[]),
           ],
           child: const MaterialApp(
             home: DiagnosticSettingsPage(),
@@ -90,7 +94,7 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      expect(find.text('View App Logs'), findsOneWidget);
+      expect(find.text('Logs bruts (non anonymisés)'), findsOneWidget);
       expect(find.text('Debug Timeline'), findsNothing);
     });
   });

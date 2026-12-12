@@ -4,6 +4,10 @@ import 'local_recommendation_profile.dart';
 import '../player/temporary_playback_failures.dart';
 import '../player/verified_video_durations.dart';
 
+bool wasViewed(Tweet video, Set<String> history) =>
+    history.contains(video.id) || (video.mediaKey?.isNotEmpty == true &&
+      history.contains('media:${video.mediaKey}'));
+
 /// The player owns the current index. Existing clips must stay in the exact
 /// same order while new recommendations are appended to the end.
 List<Tweet> appendFreshVideos(
@@ -28,7 +32,7 @@ List<Tweet> appendFreshVideos(
   for (final candidate in diversifyAuthors(candidates, previous: output)) {
     if (!candidate.isVideo || candidate.mediaUrls.isEmpty ||
         (candidate.durationMs != null && candidate.durationMs! <= 15000) ||
-        verifiedVideoDurations.isShort(candidate.id) || temporaryPlaybackFailures.contains(candidate.id) || viewedIds.contains(candidate.id) || ids.contains(candidate.id)) {
+        verifiedVideoDurations.isShort(candidate.id) || temporaryPlaybackFailures.contains(candidate.id) || wasViewed(candidate, viewedIds) || ids.contains(candidate.id)) {
       continue;
     }
     final key = candidate.mediaKey;
@@ -62,7 +66,7 @@ Set<String> positiveDiscoveryAuthors(Map<String, LocalVideoReaction> reactions, 
     final author = handle(video.userHandle);
     final seconds = video.watchedSeconds ?? 0;
     final duration = video.durationMs ?? 0;
-    if (seconds < 7) continue;
+    if (seconds < 7 || reactions[video.id]?.value == -1) continue;
     counts[author] = (counts[author] ?? 0) + 1;
     if (duration > 0 && seconds * 1000 / duration >= .4) positive.add(author);
   }

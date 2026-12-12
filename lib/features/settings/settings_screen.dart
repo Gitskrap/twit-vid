@@ -815,7 +815,7 @@ class SearchSettingsPage extends ConsumerWidget {
         children: [
           SwitchListTile(
             title: const Text('Strict Subscriptions'),
-            subtitle: const Text('Disable trending fallback for empty queries'),
+            subtitle: const Text('Keep subscription results to followed accounts when a batch is short'),
             value: settings.strictSubscriptionsOnly,
             onChanged: (val) =>
                 notifier.updateDiscoveryParam(strictSubscriptionsOnly: val),

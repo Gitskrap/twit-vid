@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../../core/utils/media_cache_manager.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -104,6 +106,7 @@ class LikedVideosScreen extends ConsumerWidget {
                     child: Stack(fit: StackFit.expand, children: [
                       if (video.thumbnailUrl?.isNotEmpty == true)
                         CachedNetworkImage(
+                          cacheManager: CustomMediaCacheManager.getInstance(),
                           imageUrl: video.thumbnailUrl!,
                           fit: BoxFit.contain, memCacheWidth: 360,
                           errorWidget: (_, _, _) => const Icon(Icons.play_circle_outline),
@@ -157,6 +160,7 @@ class _LikedVideoPlayer extends ConsumerStatefulWidget {
 class _LikedVideoPlayerState extends ConsumerState<_LikedVideoPlayer> {
   late final PageController _pages;
   late int _index;
+  late final List<Tweet> _videos = widget.videos.toList();
 
   @override
   void initState() {
@@ -171,19 +175,36 @@ class _LikedVideoPlayerState extends ConsumerState<_LikedVideoPlayer> {
       if (!mounted) return;
       final pool = ref.read(playerPoolProvider.notifier);
       final ids = <String>{};
-      for (var i = _index; i < widget.videos.length && i <= _index + 3; i++) {
-        final video = widget.videos[i];
+      for (var i = _index; i < _videos.length && i <= _index + 3; i++) {
+        final video = _videos[i];
         ids.add(video.id);
         pool.warmup(video.id, video.mediaUrls.first);
       }
       pool.cleanupExcept(ids);
-      ref.read(castPlaylistProvider.notifier).setQueue(widget.videos);
+      ref.read(castPlaylistProvider.notifier).setQueue(_videos);
     });
+  }
+
+  void _reject(int index) {
+    if (!mounted || index != _index || index >= _videos.length) return;
+    final removed = _videos.removeAt(index);
+    final cast = ref.read(activeCastTweetProvider.notifier);
+    if (_videos.isEmpty) {
+      ref.read(castPlaylistProvider.notifier).setQueue([]);
+      if (ref.read(activeCastTweetProvider) == removed.id) {
+        unawaited(cast.stop().catchError((Object _) {}));
+      }
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() => _index = index.clamp(0, _videos.length - 1).toInt());
+    cast.selectFromPhone(_videos[_index], _videos);
+    _schedulePool();
   }
 
   void _advance(int index) {
     if (!mounted || _index != index || !_pages.hasClients ||
-        index + 1 >= widget.videos.length) return;
+        index + 1 >= _videos.length) return;
     _pages.jumpToPage(index + 1);
   }
 
@@ -203,7 +224,7 @@ class _LikedVideoPlayerState extends ConsumerState<_LikedVideoPlayer> {
     });
     ref.listen(activeCastTweetProvider, (previous, next) {
       if (next == null || previous == next) return;
-      final index = widget.videos.indexWhere((v) => v.id == next);
+      final index = _videos.indexWhere((v) => v.id == next);
       if (index >= 0 && _pages.hasClients) _pages.jumpToPage(index);
     });
     return Scaffold(
@@ -212,23 +233,24 @@ class _LikedVideoPlayerState extends ConsumerState<_LikedVideoPlayer> {
       body: PageView.builder(
         controller: _pages,
         scrollDirection: Axis.vertical,
-        itemCount: widget.videos.length,
+        itemCount: _videos.length,
         onPageChanged: (i) {
+          if (i >= _videos.length) return;
           setState(() => _index = i);
-          ref.read(activeCastTweetProvider.notifier).selectFromPhone(widget.videos[i], widget.videos);
+          ref.read(activeCastTweetProvider.notifier).selectFromPhone(_videos[i], _videos);
           _schedulePool();
         },
         itemBuilder: (context, index) {
-          final video = widget.videos[index];
+          final video = _videos[index];
           return TiktokMediaContainer(
             key: ValueKey(video.id), tweet: video,
             isVisible: index == _index,
             onPlaybackError: () => _advance(index),
-            onDislike: () => _advance(index),
+            onDislike: () => _reject(index),
             onLikeAdvance: () => _advance(index),
             overlayBuilder: (context, fullscreen, isFullscreen) => TweetTextOverlay(
               tweet: video, onFullscreen: fullscreen, isFullscreen: isFullscreen,
-              onDislike: () => _advance(index),
+              onDislike: () => _reject(index),
             ),
           );
         },

@@ -13,6 +13,7 @@ const String tableSubscriptions = 'subscriptions';
 const String tableCachedMedia = 'cached_media';
 const String tableHashtags = 'hashtags';
 const String tableBlockedHashtags = 'blocked_hashtags';
+const String tableViewHistory = 'view_history';
 const String tableLocalReactions = 'local_video_reactions';
 
 class Repository {
@@ -33,7 +34,7 @@ class Repository {
     }
     return await openDatabase(
       path,
-      version: 14,
+      version: 15,
       onCreate: (db, version) async {
         await db.execute(
           'CREATE TABLE $tableAccounts (id TEXT PRIMARY KEY, screen_name TEXT, rest_id TEXT, auth_header TEXT)',
@@ -87,6 +88,7 @@ class Repository {
             updated_at INTEGER NOT NULL
           )
         ''');
+        await migrateViewHistory(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -179,8 +181,37 @@ class Repository {
             '(tag TEXT PRIMARY KEY, added_at INTEGER)',
           );
         }
+        if (oldVersion < 15) await migrateViewHistory(db);
       },
     );
+  }
+
+  /// Keep the compact viewing index even when we evict the downloaded
+  /// metadata. SQLite runs upgrades and creation inside a transaction.
+  static Future<void> migrateViewHistory(Database db) async {
+    await db.execute("""
+      CREATE TABLE IF NOT EXISTS $tableViewHistory (
+        id TEXT PRIMARY KEY, media_key TEXT, last_viewed INTEGER NOT NULL
+      )
+    """);
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_history_key ON $tableViewHistory(media_key)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_history_time ON $tableViewHistory(last_viewed DESC)');
+    await db.execute("""
+      INSERT OR IGNORE INTO $tableViewHistory(id, media_key, last_viewed)
+      SELECT id, NULLIF(media_key, ''), COALESCE(last_played_at, 0)
+      FROM $tableCachedMedia WHERE played_count > 0 OR duration_watched >= 7
+    """);
+    await db.execute("""
+      CREATE TRIGGER IF NOT EXISTS remember_view
+      AFTER UPDATE OF played_count, duration_watched ON $tableCachedMedia
+      WHEN NEW.played_count > 0 OR NEW.duration_watched >= 7
+      BEGIN
+        INSERT OR REPLACE INTO $tableViewHistory(id, media_key, last_viewed)
+        VALUES(NEW.id, COALESCE(NULLIF(NEW.media_key, ''),
+            (SELECT media_key FROM $tableViewHistory WHERE id = NEW.id)),
+            COALESCE(NEW.last_played_at, 0));
+      END
+    """);
   }
 
   /// Independent local preferences, intentionally unrelated to X favourites.
@@ -195,6 +226,7 @@ class Repository {
           value: row['reaction'] as int,
           caption: row['caption'] as String,
           author: row['author'] as String,
+          updatedAtMs: row['updated_at'] as int?,
         ),
     };
   }
@@ -394,6 +426,7 @@ class Repository {
       final updates = <String, Object?>{};
       if (tweet.isVideo && tweet.mediaUrls.isNotEmpty) {
         updates['media_urls'] = jsonEncode(tweet.mediaUrls);
+        if (tweet.mediaKey?.isNotEmpty == true) updates['media_key'] = tweet.mediaKey;
         if (tweet.thumbnailUrl != null) updates['thumbnail_url'] = tweet.thumbnailUrl;
       }
       if (tweet.retrievedVia != null) {
@@ -427,7 +460,8 @@ class Repository {
   }
 
   static Future<List<Tweet>> getUnplayedCachedMedia(int limit,
-      {Set<MediaFilter>? filters, Set<String>? allowedHandles}) async {
+      {Set<MediaFilter>? filters, Set<String>? allowedHandles,
+      Set<String> excludeIds = const {}}) async {
     if (allowedHandles != null && allowedHandles.isEmpty) return [];
     final db = await database;
 
@@ -437,7 +471,8 @@ class Repository {
       whereClause += ' AND (duration_ms IS NULL OR duration_ms > 15000)';
     }
     whereClause +=
-        ' AND (media_key IS NULL OR media_key NOT IN (SELECT media_key FROM $tableCachedMedia WHERE played_count > 0 AND media_key IS NOT NULL))';
+        ' AND NOT EXISTS (SELECT 1 FROM $tableViewHistory h WHERE h.id = $tableCachedMedia.id)'
+        ' AND NOT EXISTS (SELECT 1 FROM $tableViewHistory h WHERE h.media_key = $tableCachedMedia.media_key)';
 
     List<dynamic> whereArgs = [];
     if (allowedHandles != null) {
@@ -466,16 +501,17 @@ class Repository {
       }
     }
 
-    final List<Map<String, dynamic>> maps = await db.query(
+    final rows = await db.query(
       tableCachedMedia,
       where: whereClause,
       whereArgs: whereArgs,
       orderBy: 'last_suggested_at ASC',
-      limit: limit * 2,
+      limit: limit * 2 + excludeIds.length.clamp(0, 2000).toInt(),
     );
 
-    if (maps.isEmpty) return [];
+    if (rows.isEmpty) return [];
 
+    final maps = rows.where((row) => !excludeIds.contains(row['id'])).take(limit * 2).toList();
     final results = List.generate(maps.length, (i) {
       return Tweet(
         id: maps[i]['id'] as String,
@@ -501,13 +537,9 @@ class Repository {
       );
     });
 
-    // Mark these as suggested
-    if (results.isNotEmpty) {
-      final ids = results.map((t) => t.id).toList();
-      await markAsSuggested(ids);
-    }
-
-    return (results..shuffle()).take(limit).toList();
+    final selected = (results..shuffle()).take(limit).toList();
+    await markAsSuggested(selected.map((t) => t.id).toList());
+    return selected;
   }
 
   static Future<List<Tweet>> getCachedMediaCandidates(
@@ -515,11 +547,12 @@ class Repository {
     required bool avoidWatchedContent,
     Set<MediaFilter>? filters,
     Set<String>? allowedHandles,
+    Set<String> excludeIds = const {},
   }) async {
     if (allowedHandles != null && allowedHandles.isEmpty) return [];
     if (avoidWatchedContent) {
       return getUnplayedCachedMedia(limit,
-          filters: filters, allowedHandles: allowedHandles);
+          filters: filters, allowedHandles: allowedHandles, excludeIds: excludeIds);
     }
 
     final db = await database;
@@ -560,14 +593,15 @@ class Repository {
           ? '(duration_ms IS NULL OR duration_ms > 15000)'
           : '$whereClause AND (duration_ms IS NULL OR duration_ms > 15000)';
     }
-    final List<Map<String, dynamic>> maps = await db.query(
+    final rows = await db.query(
       tableCachedMedia,
       where: whereClause,
       whereArgs: whereArgs,
       orderBy: 'last_suggested_at ASC',
-      limit: limit * 2, // Fetch more to allow for shuffling
+      limit: limit * 2 + excludeIds.length.clamp(0, 2000).toInt(), // Fetch more to allow for shuffling
     );
 
+    final maps = rows.where((row) => !excludeIds.contains(row['id'])).take(limit * 2).toList();
     final results = List.generate(maps.length, (i) {
       return Tweet(
         id: maps[i]['id'] as String,
@@ -593,26 +627,21 @@ class Repository {
       );
     });
 
-    // Mark these as suggested so they go to the back of the queue
-    if (results.isNotEmpty) {
-      final ids = results.map((t) => t.id).toList();
-      await markAsSuggested(ids);
-    }
-
-    return (results..shuffle()).take(limit).toList();
+    final selected = (results..shuffle()).take(limit).toList();
+    await markAsSuggested(selected.map((t) => t.id).toList());
+    return selected;
   }
 
   static Future<void> markAsSuggested(List<String> ids) async {
+    if (ids.isEmpty) return;
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
     final batch = db.batch();
-    for (final id in ids) {
-      batch.update(
-        tableCachedMedia,
-        {'last_suggested_at': now},
-        where: 'id = ?',
-        whereArgs: [id],
-      );
+    for (var start = 0; start < ids.length; start += 400) {
+      final chunk = ids.skip(start).take(400).toList();
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      batch.update(tableCachedMedia, {'last_suggested_at': now},
+          where: 'id IN ($placeholders)', whereArgs: chunk);
     }
     await batch.commit(noResult: true);
   }
@@ -762,16 +791,16 @@ class Repository {
 
   /// Videos already opened by the user must not be served as discoveries
   /// again on restart. This is a local-only playback index.
-  static Future<Set<String>> getViewedVideoIds({int limit = 3000}) async {
+  static Future<Set<String>> getViewedVideoIds({int? limit, bool includeMediaKeys = false}) async {
     final db = await database;
-    final rows = await db.query(
-      tableCachedMedia,
-      columns: ['id'],
-      where: 'played_count > 0 OR duration_watched >= 7',
-      orderBy: 'last_played_at DESC',
-      limit: limit,
-    );
-    return rows.map((row) => row['id'] as String).toSet();
+    final rows = await db.query(tableViewHistory, columns: ['id', 'media_key'],
+        orderBy: 'last_viewed DESC', limit: limit);
+    return {
+      for (final row in rows) row['id'] as String,
+      if (includeMediaKeys)
+        for (final row in rows)
+          if (row['media_key'] != null) 'media:${row["media_key"]}',
+    };
   }
 
   /// Record meaningful playback rather than counting a quick scroll past.
@@ -876,13 +905,13 @@ class Repository {
   static Future<void> pruneCachedMedia({int threshold = 5000}) async {
     final db = await database;
 
-    // 1. Delete by age: Remove anything older than 7 days
+    // A view today must not expire because the post itself is old.
     final sevenDaysAgo =
         DateTime.now().subtract(const Duration(days: 7)).millisecondsSinceEpoch;
     await db.delete(
       tableCachedMedia,
-      where: 'created_at < ? AND id NOT IN (SELECT video_id FROM $tableLocalReactions WHERE reaction = 1)',
-      whereArgs: [sevenDaysAgo],
+      where: 'created_at < ? AND COALESCE(last_played_at, 0) < ? AND id NOT IN (SELECT video_id FROM $tableLocalReactions WHERE reaction = 1)',
+      whereArgs: [sevenDaysAgo, sevenDaysAgo],
     );
 
     // 2. Delete by count: If still over threshold, delete oldest watched items
@@ -906,10 +935,12 @@ class Repository {
 
   static Future<void> purgeSeenMetadata() async {
     final db = await database;
-    await db.delete(
-      tableCachedMedia,
-      where: 'played_count > 0 AND id NOT IN (SELECT video_id FROM $tableLocalReactions WHERE reaction = 1)',
-    );
+    await db.transaction((tx) async {
+      const keep = 'id NOT IN (SELECT video_id FROM $tableLocalReactions WHERE reaction = 1)';
+      await tx.delete(tableCachedMedia,
+          where: '(played_count > 0 OR duration_watched >= 7) AND $keep');
+      await tx.delete(tableViewHistory, where: keep);
+    });
   }
 
   static Future<void> close() async {

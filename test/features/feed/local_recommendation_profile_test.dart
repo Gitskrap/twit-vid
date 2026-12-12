@@ -26,22 +26,23 @@ void main() {
     expect(topics, contains('kickertournament'));
   });
 
-  test('dislikes stop querying rejected hashtags', () {
+  test('a refusal cannot wipe out a liked subject', () {
     final reactions = {
       'liked': feedback('liked', 1, '#Babyfoot #Cats amazing'),
       'disliked': feedback('disliked', -1, '#Cats #Animals'),
     };
     final topics = personalizedVideoTopics([], reactions);
     expect(topics, contains('babyfoot'));
-    expect(topics, isNot(contains('cats')));
+    expect(topics, contains('cats'));
+    expect(topics.first, 'babyfoot');
   });
 
-  test('disliked video and related hashtag clips are excluded', () {
+  test('only a rejected clip is excluded, not all clips with its tag', () {
     final reactions = {
       'bad': feedback('bad', -1, 'Impossible de voir ce #Horror trailer'),
     };
     expect(excludedByFeedback(video('bad', 'No information'), reactions), isTrue);
-    expect(excludedByFeedback(video('next', 'New #Horror movie'), reactions), isTrue);
+    expect(excludedByFeedback(video('next', 'New #Horror movie'), reactions), isFalse);
     expect(excludedByFeedback(video('other', '#Babyfoot match'), reactions), isFalse);
   });
 
@@ -49,14 +50,21 @@ void main() {
     final reactions = {
       'bad': feedback('bad', -1, 'Boring underwater cave exploration'),
     };
-    expect(
-      excludedByFeedback(video('a', 'underwater cave expedition'), reactions),
-      isTrue,
-    );
-    expect(
-      excludedByFeedback(video('b', 'underwater football match'), reactions),
-      isFalse,
-    );
+    final a = video('a', 'underwater cave expedition');
+    final b = video('b', 'underwater football match');
+    expect(rankByFeedback([a,b], reactions), [b,a]);
+    expect(excludedByFeedback(a, reactions), isFalse);
+  });
+
+  test('topic penalties decay, explicit rejection stays', () {
+    final at = DateTime.utc(2026,1,1);
+    final bad = LocalVideoReaction(videoId: 'bad', author:'@a', caption:'#F1',
+        value:-1, updatedAtMs: at.millisecondsSinceEpoch);
+    expect(recentPenalties([bad], now: at)['f1'], 2);
+    expect(recentPenalties([bad,bad], now: at)['f1'], 4);
+    expect(recentPenalties([bad], now: at.add(const Duration(days:7)))['f1'], 1);
+    expect(recentPenalties([bad], now: at.add(const Duration(days:30))), isEmpty);
+    expect(excludedByFeedback(video('bad',''), {'bad':bad}), isTrue);
   });
 
   test('liked exact video stays visible even if it overlaps a rejected genre', () {
@@ -73,7 +81,7 @@ void main() {
       'bad': feedback('bad', -1, '#Horror bad'),
     };
     final items = filterByFeedback([
-      video('b', '#Horror games'),
+      video('bad', '#Horror games'),
       video('c', '#Babyfoot games'),
     ], reactions);
     expect(items.map((t) => t.id), ['c']);

@@ -8,6 +8,7 @@ class VerifiedVideoDurations {
     if (_durations.length > 2000) _durations.remove(_durations.keys.first);
     return true;
   }
+  int? measured(String id) => _durations[id];
   bool isShort(String id) {
     final ms = _durations[id];
     return ms != null && ms <= 15000;

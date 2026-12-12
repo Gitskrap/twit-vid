@@ -47,15 +47,15 @@ void main() {
     expect(topics, contains('babyfoot'));
   });
 
-  test('disliked hashtags do not seed recommendations even when followed',
+  test('followed tags are demoted instead of banned by dislikes',
       () {
     final topics = personalizedVideoTopics(
       [],
       {'dislike': opinion(-1, '#Horror film')},
       followedHashtags: ['#Horror', '#Nature'],
     );
-    expect(topics, contains('nature'));
-    expect(topics, isNot(contains('horror')));
+    expect(topics.first, 'nature');
+    expect(topics, contains('horror'));
   });
 
   test('removing a followed hashtag removes its recommendation signal', () {

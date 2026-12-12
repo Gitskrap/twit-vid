@@ -50,4 +50,34 @@ void main() {
     expect(candidates.map((v) => v.id), isNot(contains(viewed.id)));
     expect(candidates.map((v) => v.id), contains(fresh.id));
   });
+
+  test('recent views survive age and size cleanup and rediscovery by media key', () async {
+    final db = await Repository.database;
+    await db.delete(tableCachedMedia);
+    final old = recommended('older', 'Old post').copyWith(
+      createdAt:DateTime.now().subtract(const Duration(days:8)));
+    await Repository.markMediaAsPlayed(old.id, video:old);
+    await Repository.recordMeaningfulVideoWatch(old, watchedSeconds:14);
+    await Repository.pruneCachedMedia();
+    expect((await Repository.getMeaningfullyWatchedVideos()).single.id,old.id);
+    await Repository.pruneCachedMedia(threshold:0);
+    expect(await Repository.getCachedMediaCount(), 0);
+    expect(await Repository.getViewedVideoIds(), contains(old.id));
+    await Repository.insertCachedMedia([old, old.copyWith(id:'reposted')]);
+    expect(await Repository.getUnplayedCachedMedia(10), isEmpty);
+    expect(await Repository.getCachedMediaCandidates(10, avoidWatchedContent:false), hasLength(2));
+    await Repository.purgeSeenMetadata();
+    expect(await Repository.getViewedVideoIds(), isNot(contains(old.id)));
+  });
+
+  test('schema 14 history migrates without removing saved media', () async {
+    final db = await openDatabase(inMemoryDatabasePath, singleInstance:false);
+    addTearDown(db.close);
+    await db.execute('CREATE TABLE cached_media(id TEXT PRIMARY KEY, media_key TEXT, '
+        'last_played_at INTEGER, played_count INTEGER, duration_watched INTEGER)');
+    await db.execute("INSERT INTO cached_media VALUES ('a','m',123,0,14), ('b',NULL,0,0,0)");
+    await Repository.migrateViewHistory(db);
+    expect((await db.query(tableViewHistory)).single['id'],'a');
+    expect(await db.query(tableCachedMedia), hasLength(2));
+  });
 }

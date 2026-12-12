@@ -21,7 +21,7 @@ void main() {
       );
 
       await tester.pumpAndSettle();
-      expect(find.text('No subscriptions found.'), findsOneWidget);
+      expect(find.textContaining('Aucun compte enregistré.'), findsOneWidget);
     });
 
     testWidgets('renders list of subscriptions', (WidgetTester tester) async {

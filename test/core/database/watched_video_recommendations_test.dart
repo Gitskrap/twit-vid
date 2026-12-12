@@ -15,6 +15,18 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  test('queued rows cannot fill the whole discovery cache batch', () async {
+    final db = await Repository.database;
+    await db.delete(tableCachedMedia);
+    final queued = [for (var i = 0; i < 10; i++) clip('queued_$i', '#Nature', 30000)];
+    await Repository.insertCachedMedia([...queued, clip('new', '#Nature', 30000)]);
+    for (final avoid in [true, false]) {
+      final candidates = await Repository.getCachedMediaCandidates(1,
+          avoidWatchedContent: avoid, excludeIds: queued.map((v) => v.id).toSet());
+      expect(candidates.single.id, 'new');
+    }
+  });
+
   test('meaningfully watched videos teach recommendations locally', () async {
     final db = await Repository.database;
     await db.delete(tableCachedMedia);
@@ -52,7 +64,7 @@ void main() {
     expect(updated.single.durationMs, 45000);
   });
 
-  test('all four interest signals combine and dislike takes precedence', () {
+  test('explicit follows remain available alongside all four interest signals', () {
     final followed = [clip('1', '#Running #Nature race', 30000),
       clip('2', '#Running #Nature event', 35000)];
     final watched = [clip('3', '#Cycling discovery', 40000)];
@@ -67,6 +79,6 @@ void main() {
       watchedVideos: watched,
       limit: 8);
     expect(topics, containsAll(['babyfoot','cyclisme','running','cycling']));
-    expect(topics, isNot(contains('horror')));
+    expect(topics, contains('horror'));
   });
 }

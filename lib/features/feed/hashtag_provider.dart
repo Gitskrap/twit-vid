@@ -11,6 +11,8 @@ import '../../core/models/tweet.dart';
 import '../settings/settings_provider.dart';
 import '../diagnostics/privacy_diagnostics.dart';
 import 'feed_provider.dart';
+import 'page_source.dart';
+import 'local_video_reactions_provider.dart';
 
 class HashtagListNotifier extends AsyncNotifier<List<String>> {
   @override
@@ -68,19 +70,21 @@ class HashtagMediaNotifier extends AsyncNotifier<FeedState> {
         TwitterAccount.hasAuthSession(ref.read(accountProvider));
     final query = normalizeHashtagQuery(hashtag);
     if (query.isEmpty) return TweetResponse(tweets: []);
+    final PageCursor page = (source: _usingPublic ? PageSource.public : PageSource.search,
+        token: more ? cursor : null);
     Object? xError;
     if (authed && !_usingPublic) {
       try {
         final res = await client.fetchTrendingMedia(
           query: query,
-          cursor: cursor,
+          cursor: page.forSource(PageSource.search),
           count: count,
           sort: FeedSort.latest,
           filters: const {MediaFilter.video},
           timeoutSeconds: 10,
           reportErrors: true,
         ).timeout(const Duration(seconds: 13));
-        if (res.tweets.isNotEmpty || (more && res.cursorBottom != null)) {
+        if (res.tweets.isNotEmpty || res.cursorBottom?.isNotEmpty == true) {
           _activeQuery = query;
           return res;
         }
@@ -90,15 +94,38 @@ class HashtagMediaNotifier extends AsyncNotifier<FeedState> {
     }
     try {
       final public = await PublicXClient()
-          .searchVideos(query, count: count, cursor: more ? cursor : null)
+          .searchVideos(query, count: count, cursor: page.forSource(PageSource.public))
           .timeout(const Duration(seconds: 15));
       _usingPublic = true;
       _activeQuery = query;
-      if (public.tweets.isNotEmpty || more) return public;
+      if (public.tweets.isNotEmpty || more || public.cursorBottom?.isNotEmpty == true) return public;
     } catch (error) {
+      if (more) rethrow;
       _lastSourceError = 'X : ${xError ?? 'aucun résultat'} ; public : $error';
     }
     return TweetResponse(tweets: []);
+  }
+
+  Future<TweetResponse> _collect(String hashtag, int count,
+      {String? cursor, Set<String>? existing}) async {
+    final ids = existing ?? <String>{};
+    final visited = <PageCursor>{};
+    final added = <Tweet>[];
+    for (var attempt = 0; attempt < 3; attempt++) {
+      visited.add((source: _usingPublic ? PageSource.public : PageSource.search, token: cursor));
+      final response = await _search(hashtag: hashtag, count: count,
+          cursor: cursor, more: cursor != null);
+      if (!ref.mounted) return TweetResponse(tweets: []);
+      final reactions = ref.read(localVideoReactionsProvider).value;
+      added.addAll(FeedState(tweets: response.tweets).tweets.where((t) =>
+          !_invalidDurationIds.contains(t.id) && reactions?[t.id]?.value != -1 &&
+          ids.add(t.id)));
+      final PageCursor next = (source: _usingPublic ? PageSource.public : PageSource.search,
+          token: response.cursorBottom);
+      cursor = next.hasMore && !visited.contains(next) ? next.token : null;
+      if (cursor == null || added.isNotEmpty) break;
+    }
+    return TweetResponse(tweets: added, cursorBottom: cursor);
   }
 
   @override
@@ -112,11 +139,9 @@ class HashtagMediaNotifier extends AsyncNotifier<FeedState> {
     if (hashtag.isEmpty) {
       return FeedState(tweets: []);
     }
-    final response = await _search(
-      hashtag: hashtag, count: settings.timelineBatchSize,
-    );
+    final response = await _collect(hashtag, settings.timelineBatchSize);
     if (!ref.mounted) return FeedState(tweets: []);
-    var tweets = FeedState(tweets: response.tweets).tweets.where((t) => !_invalidDurationIds.contains(t.id)).toList();
+    var tweets = response.tweets;
     if (tweets.isEmpty) {
       tweets = await Repository.getHashtagCachedMedia(
           hashtag, settings.timelineBatchSize * 3,
@@ -155,12 +180,9 @@ class HashtagMediaNotifier extends AsyncNotifier<FeedState> {
         current.cursorBottom == null || current.cursorBottom!.isEmpty) return;
     state = AsyncData(current.copyWith(isLoadingMore: true));
     try {
-      final response = await _search(
-        hashtag: _activeQuery ?? arg,
-        cursor: current.cursorBottom,
-        count: ref.read(settingsProvider).loadBatchSize,
-        more: true,
-      );
+      final response = await _collect(_activeQuery ?? arg,
+          ref.read(settingsProvider).loadBatchSize, cursor: current.cursorBottom,
+          existing: current.tweets.map((t) => t.id).toSet());
       if (!ref.mounted) return;
       final latest = state.value ?? current;
       final seen = latest.tweets.map((t) => t.id).toSet();
@@ -169,13 +191,12 @@ class HashtagMediaNotifier extends AsyncNotifier<FeedState> {
       state = AsyncData(latest.copyWith(
         tweets: [...latest.tweets, ...added],
         // Never repeatedly re-fetch an exhausted cursor.
-        cursorBottom: response.cursorBottom == current.cursorBottom
-            ? '' : (response.cursorBottom ?? ''),
+        cursorBottom: response.cursorBottom, replaceCursor: true,
         isLoadingMore: false,
       ));
     } catch (_) {
       if (ref.mounted) {
-        state = AsyncData(current.copyWith(isLoadingMore: false));
+        state = AsyncData((state.value ?? current).copyWith(isLoadingMore: false));
       }
     }
   }

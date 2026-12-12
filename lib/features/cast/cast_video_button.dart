@@ -7,6 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_chrome_cast/flutter_chrome_cast.dart';
 
 import '../../core/models/tweet.dart';
+import 'package:media_kit/media_kit.dart' as media;
+import '../../core/database/repository.dart';
+import '../player/verified_video_durations.dart';
+import '../player/temporary_playback_failures.dart';
+import '../player/widgets/video_download_button.dart';
 import '../../core/navigation/navigation_provider.dart';
 import '../feed/feed_provider.dart';
 import '../feed/local_recommendation_profile.dart';
@@ -55,7 +60,9 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
   bool _homePlaylist = false;
   Tweet? _pendingSelection;
   bool _confirmedPlaying = false;
-  int _selectionGeneration = 0;
+  final _selections = CastSelections();
+  int get _selectionGeneration => _selections.revision;
+  bool get changingSelection => _loading || _advancing || _pendingSelection != null;
   int _stopGeneration = 0;
   bool _keepAliveRequested = false;
   bool _lifecycleHandlerInstalled = false;
@@ -118,12 +125,12 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
   /// The visible page is the remote control while a Cast session is active.
   void selectFromPhone(Tweet tweet, List<Tweet> queue) {
     if (_activeDevice == null || _stoppedByUser || !tweet.isVideo ||
-        tweet.mediaUrls.isEmpty || state == tweet.id) return;
+        tweet.mediaUrls.isEmpty || !_selections.request(tweet.id,
+            confirmed: state, busy: changingSelection)) return;
     _playlist = List<Tweet>.from(queue);
     final nav = ref.read(navigationProvider);
     _homePlaylist = nav.currentTab == MainTab.media && !nav.isVideoSearchOpen &&
         nav.selectedUser == null && nav.selectedHashtag == null;
-    _selectionGeneration++;
     _pendingSelection = tweet;
     PrivacyDiagnostics.instance.record(DiagnosticEvent.castPhoneSelection);
     unawaited(_drainSelection());
@@ -135,10 +142,15 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     final device = _activeDevice;
     if (next == null || device == null) return;
     _pendingSelection = null;
+    final generation = _selectionGeneration;
     try {
       await play(next, device, quality: _activeQuality, automatic: true);
     } catch (_) {
+      if (!ref.mounted || _stoppedByUser || generation != _selectionGeneration) return;
       PrivacyDiagnostics.instance.record(DiagnosticEvent.castPhoneSelectionFailed);
+      // A refused LOAD leaves no confirmed session for the requested item.
+      // Release our own session so the phone never stays on a dead remote.
+      try { await stop(); } catch (_) {}
     }
   }
 
@@ -213,6 +225,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
   }) async {
     if (_loading) throw StateError('Un chargement Cast est déjà en cours.');
     _loading = true;
+    final selection = _selectionGeneration;
     final wasActive = state != null;
     final stopGeneration = _stopGeneration;
     var succeeded = false;
@@ -255,7 +268,9 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     for (final candidate in candidates) {
       if (_stoppedByUser || stopGeneration != _stopGeneration) break;
       try {
+        if (selection != _selectionGeneration) return;
         await _cast(device, candidate, tweetId: tweet.id);
+        if (!ref.mounted || selection != _selectionGeneration || _stoppedByUser) return;
         _activeDevice = device;
         _activeQuality = quality;
         _castSessionIds.add(tweet.id);
@@ -264,6 +279,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
         succeeded = true;
         return;
       } catch (error) {
+        if (selection != _selectionGeneration) return;
         lastError = error;
       }
     }
@@ -328,6 +344,32 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     }));
   }
 
+  Future<int?> _measureDuration(Tweet tweet) async {
+    final url = downloadableMp4(tweet);
+    if (url == null) return null;
+    media.Player? probe;
+    try {
+      final player = probe = media.Player();
+      Future<int> readDuration() async {
+        await player.setVolume(0);
+        await player.open(media.Media(url.toString()), play: false);
+        final known = player.state.duration.inMilliseconds;
+        if (known > 0) return known;
+        return (await player.stream.duration.firstWhere((d) => d > Duration.zero))
+            .inMilliseconds;
+      }
+      final ms = await readDuration().timeout(const Duration(seconds: 6));
+      verifiedVideoDurations.update(tweet.id, ms);
+      unawaited(Repository.saveResolvedVideoDuration(tweet.id, ms).catchError((Object _) {}));
+      return ms;
+    } catch (_) {
+      PrivacyDiagnostics.instance.record(DiagnosticEvent.videoDurationUnknown);
+      return null;
+    } finally {
+      try { await probe?.dispose(); } catch (_) {}
+    }
+  }
+
   Future<void> _playNextAutomatically() async {
     PrivacyDiagnostics.instance.record(DiagnosticEvent.castAutoNextStarted);
     final generation = _selectionGeneration;
@@ -346,10 +388,11 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
       try {
         await ref.read(feedNotifierProvider.notifier)
             .fetchMore().timeout(const Duration(seconds: 30));
-        if (!ref.mounted || _stoppedByUser) return;
+        if (!ref.mounted || _stoppedByUser || generation != _selectionGeneration) return;
         final newFeed = ref.read(feedNotifierProvider).value?.tweets ?? const <Tweet>[];
         final candidates = newFeed.where((item) =>
-          !(_castSessionIds.contains(item.id)) &&
+          !(_castSessionIds.contains(item.id)) && !verifiedVideoDurations.isShort(item.id) &&
+          !temporaryPlaybackFailures.contains(item.id) &&
           item.isVideo && item.mediaUrls.isNotEmpty &&
           (item.durationMs == null || item.durationMs! > 15000)).toList();
         if (candidates.isNotEmpty) {
@@ -377,17 +420,19 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
         generation == _selectionGeneration) {
       attempts++;
       if (excludedByFeedback(candidate, reactions ?? const {},
-          blockedHashtags: blocked)) {
+          blockedHashtags: blocked) || !await canAutoCast(candidate, _measureDuration)) {
+        if (!ref.mounted || _stoppedByUser || generation != _selectionGeneration) return;
         _castSessionIds.add(candidate.id);
       } else {
         try {
-          await play(candidate, device, quality: _activeQuality,
-              automatic: true);
+          if (!ref.mounted || _stoppedByUser || generation != _selectionGeneration) return;
+          await play(candidate, device, quality: _activeQuality, automatic: true);
+          if (!ref.mounted || _stoppedByUser || generation != _selectionGeneration) return;
           PrivacyDiagnostics.instance.record(DiagnosticEvent.castAutoNextSucceeded);
           return;
         } catch (error) {
           PrivacyDiagnostics.instance.record(DiagnosticEvent.castAutoNextFailed);
-          debugPrint('Cast: next video ${candidate.id} failed: $error');
+          debugPrint('Cast: next video unavailable');
           _castSessionIds.add(candidate.id);
         }
       }
@@ -404,9 +449,13 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     required String? tweetId,
   }) async {
     _watchSession();
+    final selection = _selectionGeneration;
     final generation = _stopGeneration;
     final sessions = GoogleCastSessionManager.instance;
     Future<void> ensureNotStopped() async {
+      if (selection != _selectionGeneration && !_stoppedByUser) {
+        throw StateError('Sélection remplacée');
+      }
       if (!_stoppedByUser && generation == _stopGeneration && ref.mounted) return;
       if (_stoppedByUser && sessions.hasConnectedSession) {
         await sessions.endSessionAndStopCasting();
@@ -501,13 +550,36 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
       }
       return status.playerState == CastMediaPlayerState.playing;
     }
+    await ensureNotStopped();
     final current = client.mediaStatus;
-    final confirmed = confirms(current) ? current :
-        await client.mediaStatusStream.firstWhere(confirms)
-            .timeout(const Duration(seconds: 25));
+    GoggleCastMediaStatus? confirmed = current;
+    if (!confirms(current)) {
+      final result = Completer<GoggleCastMediaStatus>();
+      final stream = client.mediaStatusStream.listen((status) {
+        if (result.isCompleted) return;
+        try {
+          if (confirms(status)) result.complete(status);
+        } catch (error) {
+          result.completeError(error);
+        }
+      }, onError: (Object error) {
+        if (!result.isCompleted) result.completeError(error);
+      });
+      try {
+        confirmed = await Future.any<GoggleCastMediaStatus?>([
+          result.future,
+          _selections.interrupted.then<GoggleCastMediaStatus?>((_) => null),
+        ]).timeout(const Duration(seconds: 25));
+      } finally {
+        await stream.cancel();
+      }
+    }
 
     await ensureNotStopped();
-    _currentMediaSessionId = confirmed!.mediaSessionID;
+    if (selection != _selectionGeneration || confirmed == null) {
+      throw StateError('Sélection remplacée');
+    }
+    _currentMediaSessionId = confirmed.mediaSessionID;
     _confirmedPlaying = true;
     state = tweetId ?? '__diagnostic__';
   }
@@ -517,7 +589,7 @@ class ActiveCastTweetNotifier extends Notifier<String?> {
     _stoppedByUser = true;
     _confirmedPlaying = false;
     _pendingSelection = null;
-    _selectionGeneration++;
+    _selections.invalidate();
     _stopGeneration++;
     _inBackground = false;
     _mediaSubscription?.cancel();

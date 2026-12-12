@@ -1,3 +1,5 @@
+import '../../fake_account.dart';
+import 'package:xflow/core/client/account_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +13,12 @@ import 'package:xflow/core/client/twitter_client.dart';
 import 'package:xflow/core/database/repository.dart';
 import 'package:xflow/core/database/entities.dart';
 import 'package:xflow/core/models/tweet.dart';
+
+class FakeMedia extends UserMediaNotifier {
+  FakeMedia() : super('testuser');
+  @override
+  Future<FeedState> build() async => FeedState(tweets: []);
+}
 
 class SubscriptionListNotifierMock extends SubscriptionListNotifier {
   @override
@@ -45,15 +53,15 @@ void main() {
           id: 'c1',
           text: 'Cached',
           userHandle: testHandle,
-          mediaUrls: [],
-          isVideo: false,
+          mediaUrls: ['https://example.org/fixture.mp4'],
+          durationMs: 20000, isVideo: true,
           createdAt: DateTime(2023, 1, 1));
       final freshTweet = Tweet(
           id: 'f1',
           text: 'Fresh',
           userHandle: testHandle,
-          mediaUrls: [],
-          isVideo: false,
+          mediaUrls: ['https://example.org/fixture.mp4'],
+          durationMs: 20000, isVideo: true,
           createdAt: DateTime(2023, 1, 2));
 
       await Repository.insertCachedMedia([cachedTweet]);
@@ -67,9 +75,11 @@ void main() {
           Future.value(TweetResponse(tweets: [freshTweet]));
 
       final container = ProviderContainer(overrides: [
-        twitterClientProvider.overrideWithValue(mockClient),
+        accountProvider.overrideWith(FakeSignedIn.new),
+          twitterClientProvider.overrideWithValue(mockClient),
       ]);
 
+      addTearDown(container.dispose);
       // Initial read triggers build()
       final firstState =
           await container.read(userMediaNotifierProvider(testHandle).future);
@@ -95,7 +105,9 @@ void main() {
 
       await tester.pumpWidget(ProviderScope(
         overrides: [
+          accountProvider.overrideWith(FakeSignedIn.new),
           twitterClientProvider.overrideWithValue(mockClient),
+          userMediaNotifierProvider(testHandle).overrideWith(FakeMedia.new),
           subscriptionListProvider
               .overrideWith(() => SubscriptionListNotifierMock()),
         ],

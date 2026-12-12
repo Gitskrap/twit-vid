@@ -100,6 +100,9 @@ class PlayerPoolNotifier extends Notifier<Map<String, PlayerInstance>> {
       await instance.player.open(Media(url), play: false);
       if (instance.disposed || !ref.mounted) return;
       instance.prepared = true;
+      // Refresh the visible page only after open(play: false) has completed.
+      // An earlier play() can otherwise be undone by this initial open.
+      if (state.values.contains(instance)) state = {...state};
       await _applyVolume(instance);
     } catch (_) {
       // The visible player has its own timeout/retry.
