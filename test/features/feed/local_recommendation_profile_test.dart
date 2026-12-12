@@ -67,7 +67,7 @@ void main() {
     expect(excludedByFeedback(video('bad',''), {'bad':bad}), isTrue);
   });
 
-  test('liked exact  test('liked exact video stays visible even if it overlaps a rejected genre', () {
+  test('liked exact video stays visible even if it overlaps a rejected genre', () {
     final reactions = {
       'bad': feedback('bad', -1, '#Surfing tonight'),
       'good': feedback('good', 1, '#Surfing special'),
