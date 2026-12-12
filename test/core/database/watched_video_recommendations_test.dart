@@ -52,7 +52,7 @@ void main() {
     expect(updated.single.durationMs, 45000);
   });
 
-  test('all four interest signals combine and dislike takes precedence', () {
+  test('explicit follows remain available alongside all four interest signals', () {
     final followed = [clip('1', '#Running #Nature race', 30000),
       clip('2', '#Running #Nature event', 35000)];
     final watched = [clip('3', '#Cycling discovery', 40000)];
@@ -67,6 +67,6 @@ void main() {
       watchedVideos: watched,
       limit: 8);
     expect(topics, containsAll(['babyfoot','cyclisme','running','cycling']));
-    expect(topics, isNot(contains('horror')));
+    expect(topics, contains('horror'));
   });
 }

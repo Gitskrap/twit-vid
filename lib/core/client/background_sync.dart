@@ -6,6 +6,7 @@ import '../../features/settings/settings_provider.dart';
 
 class BackgroundSync {
   static Timer? _syncTimer;
+  static Timer? _pruneTimer;
   static bool _isSyncing = false;
   static bool enabled = true;
 
@@ -20,7 +21,7 @@ class BackgroundSync {
         (_) => _sync(client, settings));
 
     // Prune DB 1 minute after start
-    Future.delayed(const Duration(minutes: 1), () {
+    _pruneTimer = Timer(const Duration(minutes: 1), () {
       Repository.pruneCachedMedia(threshold: settings.pruneThreshold);
     });
   }
@@ -31,6 +32,7 @@ class BackgroundSync {
   }
 
   static void stop() {
+    _pruneTimer?.cancel();
     _syncTimer?.cancel();
     _syncTimer = null;
   }

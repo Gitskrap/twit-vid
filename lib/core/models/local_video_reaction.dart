@@ -5,6 +5,7 @@ class LocalVideoReaction {
     required this.value,
     required this.caption,
     required this.author,
+    this.updatedAtMs,
   });
 
   final String videoId;
@@ -12,4 +13,5 @@ class LocalVideoReaction {
   final int value;
   final String caption;
   final String author;
+  final int? updatedAtMs;
 }

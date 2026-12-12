@@ -3,10 +3,10 @@ import 'package:xflow/core/client/twitter_client.dart';
 
 void main() {
   group('TwitterClient API document parity', () {
-    test('uses newer SearchTimeline operation id', () {
+    test('uses the primary SearchTimeline operation before legacy fallbacks', () {
       expect(
         TwitterClient.graphqlSearchTimelineUriPath,
-        '/graphql/R0u1RWRf748KzyGBXvOYRA/SearchTimeline',
+        '/graphql/BYppgupFFS2yqVmmRNjlsw/SearchTimeline',
       );
     });
   });

@@ -1,3 +1,6 @@
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import '../../fake_account.dart';
+import 'package:xflow/core/client/account_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:xflow/core/client/twitter_client.dart';
@@ -8,6 +11,8 @@ import 'package:xflow/features/settings/settings_provider.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
 
   group('HashtagMediaNotifier', () {
     late _FakeTwitterClient mockClient;
@@ -16,23 +21,18 @@ void main() {
       mockClient = _FakeTwitterClient();
     });
 
-    test('falls back to latest media search when top search is empty',
+    test('queries latest videos using the exact hashtag',
         () async {
       final latestTweet = Tweet(
         id: 'hashtag_latest_1',
         text: 'Hashtag media',
         userHandle: '@creator',
-        mediaUrls: ['https://test.com/hash.jpg'],
+        mediaUrls: ['https://test.com/hash.mp4'], isVideo: true, durationMs: 25000,
         createdAt: DateTime(2024, 1, 1),
       );
 
       mockClient.stub(
-        query: '#nature (filter:images OR filter:videos)',
-        sort: FeedSort.trending,
-        response: TweetResponse(tweets: []),
-      );
-      mockClient.stub(
-        query: '#nature (filter:images OR filter:videos)',
+        query: '#nature',
         sort: FeedSort.latest,
         response: TweetResponse(
           tweets: [latestTweet],
@@ -42,6 +42,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          accountProvider.overrideWith(FakeSignedIn.new),
           twitterClientProvider.overrideWithValue(mockClient),
           settingsProvider.overrideWith(() => _TestSettingsNotifier()),
         ],
@@ -55,33 +56,23 @@ void main() {
       expect(state.cursorBottom, 'latest_cursor');
     });
 
-    test('falls back to plain hashtag search and keeps that query for paging',
+    test('preserves the literal hashtag and its source when paging',
         () async {
       final fallbackTweet = Tweet(
         id: 'hashtag_post_1',
         text: 'Plain hashtag post',
         userHandle: '@creator',
-        mediaUrls: const [],
+        mediaUrls: const ['https://example.org/fixture.mp4'], isVideo: true, durationMs: 18000,
         createdAt: DateTime(2024, 1, 1),
       );
       final nextTweet = Tweet(
         id: 'hashtag_post_2',
         text: 'Next plain hashtag post',
         userHandle: '@creator2',
-        mediaUrls: const [],
+        mediaUrls: const ['https://example.org/fixture.mp4'], isVideo: true, durationMs: 18000,
         createdAt: DateTime(2024, 1, 2),
       );
 
-      mockClient.stub(
-        query: '#nature (filter:images OR filter:videos)',
-        sort: FeedSort.trending,
-        response: TweetResponse(tweets: []),
-      );
-      mockClient.stub(
-        query: '#nature (filter:images OR filter:videos)',
-        sort: FeedSort.latest,
-        response: TweetResponse(tweets: []),
-      );
       mockClient.stub(
         query: '#nature',
         sort: FeedSort.latest,
@@ -102,6 +93,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          accountProvider.overrideWith(FakeSignedIn.new),
           twitterClientProvider.overrideWithValue(mockClient),
           settingsProvider.overrideWith(() => _TestSettingsNotifier()),
         ],

@@ -66,4 +66,11 @@ void main() {
     expect(topics, isNot(contains('f1')));
     expect(topics, contains('nature'));
   });
+
+  test('literal blacklist handles noisy tags and long tags without truncation', () {
+    for (final tag in ['viral', 'video', 'vidéos', 'a'*30, 'a'*31, 'a'*40]) {
+      expect(excludedByFeedback(clip('1', '#$tag'), {}, blockedHashtags:[tag]), isTrue);
+    }
+    expect(excludedByFeedback(clip('2', '#' + 'b'*31), {}, blockedHashtags:['b'*30]), isFalse);
+  });
 }

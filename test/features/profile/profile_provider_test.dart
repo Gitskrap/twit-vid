@@ -1,3 +1,5 @@
+import '../../fake_account.dart';
+import 'package:xflow/core/client/account_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -62,6 +64,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          accountProvider.overrideWith(FakeSignedIn.new),
           twitterClientProvider.overrideWithValue(mockClient),
         ],
       );
@@ -110,6 +113,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          accountProvider.overrideWith(FakeSignedIn.new),
           twitterClientProvider.overrideWithValue(mockClient),
         ],
       );

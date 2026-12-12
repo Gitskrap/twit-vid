@@ -15,16 +15,21 @@ const _stopWords = <String>{
   'posting', 'viral', 'latest', 'youtu', 'com',
 };
 
-Set<String> captionHashtags(String caption) => RegExp(r'#[\wÀ-ÿ]{2,30}')
+/// Literal tags and ranking terms must use different rules. Do not truncate
+/// a 31-character tag to a different tag that happens to share a prefix.
+Set<String> literalHashtags(String caption) => RegExp(r'#[\wÀ-ÿ]+')
     .allMatches(caption)
-    .map((match) => match.group(0)!.substring(1).toLowerCase())
-    .where((word) => !_stopWords.contains(word))
+    .map((m) => m.group(0)!.substring(1).toLowerCase())
+    .where((tag) => tag.length >= 2 && tag.length <= 40)
     .toSet();
+
+Set<String> captionHashtags(String caption) =>
+    literalHashtags(caption)..removeWhere(_stopWords.contains);
 
 Set<String> captionKeywords(String caption) {
   final cleaned = caption
       .replaceAll(RegExp(r'https?://\S+'), ' ')
-      .replaceAll(RegExp(r'@[A-Za-z0-9_]+'), ' ');
+      .replaceAll(RegExp(r'@[A-Za-z0-9_]+|#[\wÀ-ÿ]+'), ' ');
   return RegExp(r'[A-Za-zÀ-ÿ]{4,30}')
       .allMatches(cleaned)
       .map((match) => match.group(0)!.toLowerCase())
@@ -32,39 +37,47 @@ Set<String> captionKeywords(String caption) {
       .toSet();
 }
 
-/// Disliking a clip removes that exact video and suppresses recommendations
-/// with matching hashtags or sufficiently overlapping descriptive keywords.
-/// A single generic shared word is not usually evidence of the same genre.
-bool excludedByFeedback(
-    Tweet candidate, Map<String, LocalVideoReaction> reactions, {
-    Iterable<String> blockedHashtags = const <String>[],
-  }) {
-  final tags = captionHashtags(candidate.text);
-  // Explicit blacklist is stronger than a positive local like and any
-  // subscription. A blacklisted hashtag must never enter the Videos feed.
-  final blocked = blockedHashtags
-      .map((tag) => tag.trim().replaceFirst(RegExp(r'^#+'), '').toLowerCase())
-      .toSet();
-  if (tags.intersection(blocked).isNotEmpty) return true;
+/// Only an explicit rejection or a literal blocked tag permanently excludes
+/// the clip. Similarity changes ranking, never the active queue prefix.
+bool excludedByFeedback(Tweet candidate, Map<String, LocalVideoReaction> reactions, {
+  Iterable<String> blockedHashtags = const <String>[],
+}) {
   if (reactions[candidate.id]?.value == -1) return true;
-  if (reactions[candidate.id]?.value == 1) return false;
-  final words = captionKeywords(candidate.text);
-  if (tags.isEmpty && words.isEmpty) return false;
+  if (blockedHashtags.isEmpty) return false;
+  final tags = literalHashtags(candidate.text);
+  return blockedHashtags.any((t) =>
+      tags.contains(t.trim().replaceFirst(RegExp(r'^#+'), '').toLowerCase()));
+}
 
-  for (final feedback in reactions.values) {
-    if (feedback.value != -1) continue;
-    final dislikedTags = captionHashtags(feedback.caption);
-    if (tags.intersection(dislikedTags).isNotEmpty) return true;
-    final negativeWords = captionKeywords(feedback.caption);
-    final common = words.intersection(negativeWords);
-    if (common.length >= 2) return true;
-    if (common.length == 1 &&
-        common.first.length >= 7 &&
-        (words.length <= 2 || negativeWords.length <= 2)) {
-      return true;
+/// Build once per batch, not once per candidate. Existing SQLite rows already
+/// carry updated_at. One refusal costs 2 points for 7 days, then 1 until day 30.
+Map<String, int> recentPenalties(Iterable<LocalVideoReaction> feedback,
+    {DateTime? now}) {
+  final at = (now ?? DateTime.now()).millisecondsSinceEpoch;
+  final penalties = <String, int>{};
+  for (final item in feedback) {
+    if (item.value != -1) continue;
+    final days = Duration(milliseconds: at - (item.updatedAtMs ?? at)).inDays;
+    if (days >= 30) continue;
+    final terms = captionHashtags(item.caption)..addAll(captionKeywords(item.caption));
+    for (final term in terms) {
+      penalties[term] = (penalties[term] ?? 0) + (days < 7 ? 2 : 1);
     }
   }
-  return false;
+  return penalties;
+}
+
+List<Tweet> rankByFeedback(Iterable<Tweet> source, Map<String, LocalVideoReaction> reactions) {
+  final costs = recentPenalties(reactions.values);
+  if (costs.isEmpty) return source.toList();
+  int cost(Tweet video) {
+    if (reactions[video.id]?.value == 1) return 0;
+    final words = captionHashtags(video.text)..addAll(captionKeywords(video.text));
+    return words.fold<int>(0, (total, word) => total + (costs[word] ?? 0));
+  }
+  final scored = [for (final (i, video) in source.indexed) (cost(video), i, video)];
+  scored.sort((a,b) => a.$1 == b.$1 ? a.$2.compareTo(b.$2) : a.$1.compareTo(b.$1));
+  return scored.map((entry) => entry.$3).toList();
 }
 
 List<Tweet> filterByFeedback(
@@ -95,7 +108,7 @@ List<String> personalizedVideoTopics(
   // not just an incidental swipe. They are softer signals than explicit likes.
   final authorWatchCounts = <String, int>{};
   for (final video in watchedVideos) {
-    if (!video.isVideo || video.text.trim().isEmpty) continue;
+    if (!video.isVideo || video.text.trim().isEmpty || reactions[video.id]?.value == -1) continue;
     final author = video.userHandle.replaceFirst('@', '').toLowerCase();
     final count = authorWatchCounts[author] ?? 0;
     if (count >= 3) continue;
@@ -113,7 +126,7 @@ List<String> personalizedVideoTopics(
   }
 
   // Explicitly followed hashtags are stronger than passive subscriptions.
-  // A negative reaction still overrides them below.
+  // Explicit follows keep a positive floor even after several rejections.
   final distinctTags = <String>{};
   for (final hashtag in followedHashtags) {
     final topic = hashtag.trim().replaceFirst(RegExp(r'^#+'), '').toLowerCase();
@@ -123,14 +136,7 @@ List<String> personalizedVideoTopics(
     }
   }
 
-  final rejectedTags = <String>{};
-  final rejectedWords = <String>{};
-  for (final feedback in reactions.values) {
-    if (feedback.value == -1) {
-      rejectedTags.addAll(captionHashtags(feedback.caption));
-      rejectedWords.addAll(captionKeywords(feedback.caption));
-    }
-  }
+  final penalties = recentPenalties(reactions.values);
   for (final feedback in reactions.values) {
     if (feedback.value != 1) continue;
     for (final tag in captionHashtags(feedback.caption)) {
@@ -145,10 +151,11 @@ List<String> personalizedVideoTopics(
   final blocked = blockedHashtags
       .map((tag) => tag.trim().replaceFirst(RegExp(r'^#+'), '').toLowerCase())
       .toSet();
-  scores.removeWhere((topic, score) =>
-      blocked.contains(topic) ||
-      rejectedTags.contains(topic) ||
-      (rejectedWords.contains(topic) && score <= 8));
+  scores.updateAll((topic, score) {
+    final adjusted = score - (penalties[topic] ?? 0);
+    return distinctTags.contains(topic) && adjusted < 1 ? 1 : adjusted;
+  });
+  scores.removeWhere((topic, score) => blocked.contains(topic) || score <= 0);
   final ranked = scores.entries.toList()
     ..sort((a, b) {
       final byScore = b.value.compareTo(a.value);

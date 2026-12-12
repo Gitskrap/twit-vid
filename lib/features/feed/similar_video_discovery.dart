@@ -20,7 +20,7 @@ List<String> topicsFromSubscribedVideos(
   for (final tweet in followedVideos) {
     if (!tweet.isVideo || tweet.text.trim().isEmpty) continue;
     final text = tweet.text.replaceAll(RegExp(r'https?://\S+'), ' ');
-    final hashtags = RegExp(r'#[\wÀ-ÿ]{3,25}')
+    final hashtags = RegExp(r'#[\wÀ-ÿ]{2,40}(?![\wÀ-ÿ])')
         .allMatches(text)
         .map((m) => m.group(0)!.substring(1).toLowerCase())
         .toSet();
@@ -29,7 +29,7 @@ List<String> topicsFromSubscribedVideos(
     }
     // Repeat meaningful caption terms are weaker signals than hashtags.
     final words = RegExp(r'[A-Za-zÀ-ÿ]{5,24}')
-        .allMatches(text.replaceAll(RegExp(r'@[A-Za-z0-9_]+'), ' '))
+        .allMatches(text.replaceAll(RegExp(r'@[A-Za-z0-9_]+|#[\wÀ-ÿ]+'), ' '))
         .map((m) => m.group(0)!.toLowerCase())
         .where((word) => !ignored.contains(word) && !hashtags.contains(word))
         .toSet();

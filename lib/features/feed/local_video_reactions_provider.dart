@@ -36,6 +36,7 @@ class LocalVideoReactionsNotifier
         value: value,
         caption: tweet.text,
         author: tweet.userHandle,
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
       );
     }
     state = AsyncData(Map<String, LocalVideoReaction>.unmodifiable(next));
