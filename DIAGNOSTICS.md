@@ -1,12 +1,12 @@
-# Diagnostic anonyme — v0.33.0
+# Diagnostic anonyme — v0.42.0
 
 Source unique des rapports partageables : [privacy_diagnostics.dart](lib/features/diagnostics/privacy_diagnostics.dart). Interface [anonymous_diagnostics_screen.dart](lib/features/diagnostics/anonymous_diagnostics_screen.dart) et canal Kotlin fr.twittervideo.client/diagnostics.
 
 ## Cycle de vie
 
-- Collecte automatique locale dès le lancement ; fenêtre glissante 300 000 ms, plafond 4 000 événements (les plus récents conservés), entretien toutes les 5 s.
-- Persistance privée SharedPreferences sous anonymous_diagnostic_rolling_v1, écriture regroupée après une seconde et sérialisée, restauration des seuls événements récents au redémarrage.
-- Paramètres → Diagnostic anonyme → Télécharger le diagnostic récent → Télécharger les 5 dernières minutes.
+- Collecte automatique pendant sept jours au maximum, dans la limite de 100 000 événements. Les plus récents sont conservés.
+- Stockage privé SQLite avec migration des anciennes entrées SharedPreferences, regroupement des écritures chaque seconde et sauvegarde au passage en arrière-plan.
+- Dans Paramètres → Diagnostic anonyme, télécharger le journal disponible. Le JSON est compressé au format gzip au-delà de 1 Mo.
 - Capturer le snapshot et les entrées correspondantes, écrire via Android, retirer seulement les entrées sauvegardées après confirmation, persister le journal réduit. Les événements reçus durant la sauvegarde restent pour le prochain export. En cas d'erreur de sauvegarde, le journal reste disponible.
 - Android 10+ : MediaStore.Downloads avec IS_PENDING, nom twit-vid-anonyme.json (Android peut suffixer les doublons) ; aucun sélecteur de dossier. Android antérieur : répertoire externe de l'application. Effacer le journal manuellement n'efface pas les fichiers déjà téléchargés.
 - Les fichiers enregistrés dans Téléchargements restent sous le contrôle de l'utilisateur. Aucun envoi automatique.
@@ -20,6 +20,10 @@ Quantités : zero, one_to_four, five_to_nineteen, twenty_plus. Durées : under_2
 Les heures absolues nécessaires au stockage privé ne sortent jamais dans le JSON. Ne jamais exporter identifiants ou hashes de vidéos/compte, abonnements, hashtags, termes de recherche, URL, contenu, erreurs brutes, cookies, jetons ni identifiant de téléphone. AppLogger et debugPrint sont distincts, et potentiellement sensibles. Ne jamais les joindre à un rapport.
 
 Erreurs réseau : enum fermé (auth HTTP 401/403, rate limit 429, serveur 500/502/503/504, autre, format invalide, timeout, erreur réseau). Ne pas transmettre le texte de l'exception au recorder. Un événement n'est pas une preuve que l'opération distante a abouti si l'API confirme seulement l'envoi.
+
+## Mesures ajoutées en 0.42.0
+
+Les compteurs de découverte distinguent durée, auteur, doublon et préférence. Ils portent sur les recherches de sujets et utilisent des tranches. Leur somme ne restitue pas un décompte exact. Une expiration correspond à une tentative de lecture. En fin de tentatives, une durée restée inconnue est distincte d’une mesure de 15 secondes ou moins. Ces événements ne créent aucun refus.
 
 ## Tests et analyse
 

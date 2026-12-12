@@ -1,13 +1,25 @@
 # Compilation, signature, publication et mise à jour
 
-Référence vérifiée 28/11/2026 : v0.33.0, APK ARM64 et SHA-256 présents, [CI 46034662094](https://github.com/Gitskrap/twit-vid/actions/runs/46034662094) successful. Dépôt public Gitskrap/twit-vid. Procédure réelle dans [.github/workflows/twitter-video-android.yml](.github/workflows/twitter-video-android.yml), seule CI Android canonique ; release.yml est héritée.
+La [dernière publication](https://github.com/Gitskrap/twit-vid/releases/latest) contient l’APK ARM64 et son fichier SHA-256. La version 0.42.0 utilise le numéro de compilation 42.
+
+## Version 0.42.0 vérifiée le 12 décembre 2026
+
+- [PR nº 17](https://github.com/Gitskrap/twit-vid/pull/17), [tests de la PR](https://github.com/Gitskrap/twit-vid/actions/runs/48962014883) et [compilation sur master](https://github.com/Gitskrap/twit-vid/actions/runs/48962217541) réussis. Les deux exécutions ont validé 210 tests sur 53 fichiers. L’analyse Flutter ne signale aucune erreur bloquante. Deux avertissements de code inutilisé et des remarques de style subsistent.
+- Le [commit applicatif 81eed90](https://github.com/Gitskrap/twit-vid/commit/81eed90b0cd4f056cc4243fc7411341dccd3efcf) correspond à la [publication v0.42.0](https://github.com/Gitskrap/twit-vid/releases/tag/v0.42.0). La vérification de la dernière version publique a retrouvé les deux fichiers attendus par le service de mise à jour.
+- [APK ARM64 signé](https://github.com/Gitskrap/twit-vid/releases/download/v0.42.0/Twitter-video-0.42.0-arm64.apk) de 63 638 468 octets. L’empreinte recalculée après téléchargement correspond au [fichier SHA-256](https://github.com/Gitskrap/twit-vid/releases/download/v0.42.0/Twitter-video-0.42.0-arm64.apk.sha256) et au condensat fourni par GitHub.
+
+SHA-256 de l’APK
+
+    863a186c5bd959abf3c680a37c711cd5f7b6dec39aae2c04f02dcb3a1e18c150
+
+La signature APK v2 et les condensats des données ont été vérifiés sur les deux versions. Le certificat de signature est identique à celui de la 0.41.0. Le manifeste conserve fr.twittervideo.client, passe de 41 à 42 et annonce 0.42.0. L’installation sur appareil, les transferts via Android, la lecture de flux X en direct et le comportement d’un Chromecast physique restent à contrôler. Voir [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ## Préparer une version
 
 1. Lire AGENTS.md et les limites, attendre GO si une série de retours est en attente.
 2. Relever version et build dans pubspec.yaml, latest release et état de master. Pour une version applicative, incrémenter pubspec, app_version du rapport diagnostic et attentes de tests, paramètres --build-name / --build-number, noms APK/checksum/tag et notes du workflow.
 3. Mettre à jour CHANGELOG.md, TWITTER-VIDEO.md, README et docs concernées. Préférer une branche/PR et fusion après revue ; ne pas publier avant validation. Ne jamais modifier les secrets.
-4. CI : Flutter 3.47.6, JDK 17, flutter pub get, flutter analyze --no-fatal-infos --no-fatal-warnings, liste ciblée de tests dans le workflow, build release ARM64, artefact et publication. Le test complet flutter test est recommandé localement ; ne pas confondre suite ciblée CI et tous les tests possibles.
+4. Utiliser Flutter 3.47.6 et JDK 17. Les PR et la branche principale installent les dépendances, exécutent l’analyse puis tous les fichiers de tests Flutter. Seule la branche principale signe et publie le paquet.
 
 ```bash
 flutter pub get
@@ -22,9 +34,10 @@ Android application ID fr.twittervideo.client et même clé à chaque version. S
 
 ## Publication
 
-Sur master ou workflow_dispatch, le workflow construit et nomme Twitter-video-X.Y.Z-arm64.apk, génère le fichier .sha256 correspondant et téléverse les deux dans l'artefact GitHub Actions (30 jours). Les PR ne publient pas de release. Il crée un tag/release en brouillon si absent, téléverse chaque asset avec jusqu'à 3 tentatives, vérifie les deux noms et publie le brouillon. Une version déjà existante est susceptible d'être remplacée par --clobber : ne pas déclencher inutilement une nouvelle build sur un tag déjà publié.
+Sur master, y compris en déclenchement manuel depuis cette branche, le workflow construit le fichier Twitter-video-X.Y.Z-arm64.apk et son empreinte .sha256. Il conserve les deux dans les artefacts GitHub Actions pendant 30 jours. Il crée ou reprend un brouillon, téléverse chaque fichier avec trois tentatives au maximum, vérifie les deux noms et rend la version publique. Le remplacement de fichiers est réservé au brouillon. Une version déjà publiée arrête le workflow avant le téléversement dans Releases.
 
-Vérifier :
+### Vérifications après publication
+
 ```bash
 gh run list --workflow twitter-video-android.yml --branch master
 gh run view <run-id>

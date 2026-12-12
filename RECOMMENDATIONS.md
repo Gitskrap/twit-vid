@@ -1,4 +1,4 @@
-# Recommandations — comportement réel v0.33.0
+# Recommandations — règles du fil v0.42.0
 
 Sources principales : [local_recommendation_profile.dart](lib/features/feed/local_recommendation_profile.dart), [feed_provider.dart](lib/features/feed/feed_provider.dart), [fresh_video_queue.dart](lib/features/feed/fresh_video_queue.dart), [similar_video_discovery.dart](lib/features/feed/similar_video_discovery.dart). Algorithme heuristique local ; pas de modèle IA entraîné ni de classification visuelle du contenu.
 
@@ -19,27 +19,29 @@ Les légendes fournissent hashtags normalisés et mots de 4–30 caractères, ho
 
 Le temps significatif est enregistré par incréments de 7 secondes de lecture contiguë, en ignorant les grands sauts de position. Historique récupéré via Repository (40 vidéos récentes par défaut), trois exemples visionnés au maximum par auteur dans le calcul. Lorsque durée ou temps est inconnu, ratio de repli 0,5. Le temps stocké peut être cumulé sur plusieurs lectures : ce ratio est un proxy, pas une mesure parfaite de complétion individuelle.
 
-Blacklist prioritaire ; hashtags issus des dislikes exclus des sujets ; mots rejetés supprimés si score ≤8. Classement décroissant par score, puis ordre lexical. Le fil demande jusqu'à 12 sujets et fait tourner le point de départ.
+Un refus retire deux points par thème associé pendant les sept premiers jours, puis un point jusqu’au trentième jour. Les pénalités s’additionnent. Un hashtag explicitement suivi conserve au minimum un point, sauf blocage explicite. Le classement départage les scores égaux par ordre lexical. Le fil demande jusqu’à douze sujets et fait tourner le point de départ.
 
 ## 2. Candidats et récupération
 
 - Fil de départ : cache éligible, limité à 45 vidéos ; récupération réseau en parallèle du rendu.
 - Sources : abonnements locaux, recherche X authentifiée (Latest), FxEmbed public si échec/absence, puis cache et profils pertinents en secours.
-- Par appel de découverte : jusqu'à 2 thèmes effectivement interrogés, 35 candidats demandés par thème, curseurs mémorisés, cooldown de 10 minutes si page épuisée. Les erreurs publiques temporisent le thème (2 minutes) ; 429/503 temporisent la recherche publique (10 minutes).
-- Si moins de 20 candidats acceptés : chercher parmi 300 candidats non vus du cache correspondant aux thèmes.
-- Si moins de 10 : jusqu'à trois profils publics de créateurs précédemment aimés/regardés, hors abonnements locaux, rotation/cooldown 5 minutes ; ne garder que les vidéos dont la légende correspond aux thèmes.
-- Choisir jusqu'à 30 découvertes ; les enregistrer avant exposition, puis marquer les premières vues. Le repli par profil ne découvre pas nécessairement de nouveaux auteurs : il augmente la disponibilité de contenu pertinent.
+- Chaque appel de découverte interroge jusqu’à trois thèmes et demande 35 candidats par thème. Un curseur qui avance reste utilisable même sur une page vide. Les temporisations des services restent actives.
+- Sous 20 candidats, le fil cherche jusqu’à 800 vidéos en cache avec un lien thématique ou un auteur apprécié. Les vidéos déjà sélectionnées sont écartées avant l’échantillonnage.
+- Si le lot reste inférieur à 20 vidéos ou à six auteurs, jusqu’à quatre profils publics pertinents peuvent compléter la sélection. La rotation respecte le délai de chaque profil.
+- Le fil retient au plus 40 découvertes par appel. Il enregistre les vidéos en cache avant de les proposer.
 - En cas de stock étroit, le cache thématique peut fournir des découvertes même avec des abonnements. Aucun ajout de contenu arbitraire ni contournement des restrictions de source.
 
 ## 3. Filtres
 
-Vidéo et URL utilisable, durée strictement supérieure à 15 s dans le fil principal (durée inconnue validée par le lecteur), exclusion de la blacklist et du dislike exact, similarités négatives : hashtag commun ou au moins deux mots communs, ou un seul mot long (≥7 caractères) dans une légende courte. Un like exact peut outrepasser les similarités négatives, jamais la blacklist. Ne pas réintroduire les IDs vus ; dédupliquer ID, mediaKey et chemin URL sans signature éphémère.
+Le fil requiert une URL utilisable et une durée supérieure à 15 secondes. Le lecteur vérifie les durées inconnues. Le refus explicite porte sur la vidéo. Le classement pénalise temporairement les similarités. Un hashtag de la liste noire exclut la vidéo, même si ce terme est ignoré dans le calcul des affinités. Comparer les hashtags complets de 2 à 40 caractères avant tout filtrage de mots génériques.
+
+Le réglage « Avoid Seen Content » consulte les identifiants de publication et les clés média de l’historique. Une fois désactivé, il autorise les redécouvertes lors des chargements suivants. Les doublons restent éliminés dans la file active. « Strict Subscriptions » contrôle le repli de la requête d’abonnements. Les suggestions personnalisées ont leur propre réglage et les compléments doivent rester liés aux centres d’intérêt.
 
 ## 4. Diversité et réserve
 
 `diversifyAuthors` minimise, parmi les candidats restants, la pénalité 5 × occurrences de l'auteur dans les dix derniers emplacements + 10 si auteur identique au précédent. Normalisation des handles, maintien du préfixe, pas de quota dur si peu d'auteurs disponibles. `mixRelatedVideos` alterne par défaut abonnement/découverte (intervalle 1), puis peut compléter avec des découvertes ; le mélange réel dépend des sources et de la disponibilité. Les réglages de saturation et le boost de comptes peu vus s'appliquent également à certains chemins. Aucun ratio 40/25/25/10 n'est implémenté comme quota.
 
-Cible 30 vidéos en réserve, préchauffage courant + trois suivantes, maintenance toutes les 5 s lorsque le fil principal est actif. Charger d'abord le cache, puis le réseau, respecter coalescence et cooldown (25 s en cas de manque de résultats/échec). Ne jamais annoncer que 30 sont garanties.
+Cible 30 vidéos en réserve, préchauffage courant + trois suivantes, maintenance toutes les 3 s lorsque le fil principal est actif. Charger d'abord le cache, puis le réseau, respecter coalescence et cooldown (25 s en cas de manque de résultats/échec). Ne jamais annoncer que 30 sont garanties.
 
 ## 5. Évaluation et tests
 

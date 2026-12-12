@@ -78,7 +78,7 @@ Never commit `android/key.properties`, Android keystore files, or authentication
 
 - `lib/features/diagnostics/privacy_diagnostics.dart` is the **only** source for user-shareable diagnostics.
 - The export receives only a closed `DiagnosticEvent` enum and optional **bucketed** result counts. Do not add dynamic strings, hashes, tweet IDs, account identifiers, subscriptions, hashtags, URLs, arbitrary HTTP errors, raw stack traces, or absolute timestamps.
-- Diagnostic recording is automatic, local, and rolling (5 minutes, 4,000 events). Private SharedPreferences storage retains recent entries across restarts. Internal timestamps are never exported. Only the export is user-initiated.
+- Diagnostics use a private SQLite journal with a rolling seven-day, 100,000-event limit. Internal timestamps are never exported. Only the export is user-initiated.
 - **Never serialize `AppLogger.logs`** or `debugPrint` output into an exported diagnostic report. Raw logs may contain private media or account data.
 - Android 10+ writes JSON directly to public Downloads using MediaStore; older Android uses app-specific external Downloads. Delete only exported entries after confirmed write; preserve new entries and failed exports. No chooser, no auto-send.
 
@@ -101,7 +101,7 @@ Never commit `android/key.properties`, Android keystore files, or authentication
 - Project license: MIT; preserve credits and notices for XFlow/Squawker.
 
 
-## Mandatory handover workflow (reference v0.33.0)
+## Mandatory handover workflow
 
 1. Read this file, [ARCHITECTURE.md](ARCHITECTURE.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [CHANGELOG.md](CHANGELOG.md), and the relevant subsystem document ([recommendations](RECOMMENDATIONS.md), [Cast](CAST.md), [diagnostics](DIAGNOSTICS.md), [release](RELEASE.md)).
 2. Inspect the current branch, latest release, workflow result and source code; documentation can lag. Never assume a reported bug is solved just because code was committed.
@@ -142,3 +142,7 @@ Animation Tinder v0.40.0 : transformation de peinture de la carte vidéo sous le
 ## v0.41.0 — Commandes en paysage
 
 v0.41.0 : commandes de lecture adaptées à l’orientation. Le bouton haut-parleur local (contraste renforcé, zone tactile 48 px, en bas à droite avec marge système) reste présent même si le chrome ou le seek est masqué, y compris pendant le chargement. Le seek réserve son espace et le Cast conserve ses propres commandes et volume. Le son reste muet à chaque nouveau processus, choix partagé entre lecteurs. En paysage, le bloc auteur/description disparaît ; les réactions, réponses et Cast utilisent une rangée d’IconButton compacts au lieu d’une colonne susceptible de déborder. Le cœur en portrait/paysage/plein écran utilise le même VideoReactionButton et le même provider local (tap toggle, swipe like idempotent). Le vrai plein écran media_kit reçoit explicitement le ProviderContainer existant et ne montre pas de date en paysage. Portrait conserve présentation et texte. Tests widget : rotation, hit-test du cœur et toggle, bouton son accessible sans timeline ; validation physique Android/Cast reste nécessaire. Les améliorations algorithmiques évoquées antérieurement ne sont pas incluses dans cette correction ciblée.
+
+## v0.42.0 regression checks
+
+Keep the SQLite 15 view index independent from cache eviction. Check the full Flutter suite on PRs. Verify manual playback, explicit MP4 downloads, receiver alignment after unlock, rapid A → B → A, duplicate-only pages and literal blocked tags up to 40 characters. Preserve local-only reactions and existing favorites. Keep signing and publication on master. See RELEASE.md for the signed build and KNOWN_ISSUES.md for remaining device checks.

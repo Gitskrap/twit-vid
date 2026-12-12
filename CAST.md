@@ -1,6 +1,14 @@
 # Google Cast — fonctionnement et reprise
 
-Référence v0.33.0. Code : [cast_video_button.dart](lib/features/cast/cast_video_button.dart), [cast_remote_controls.dart](lib/features/cast/cast_remote_controls.dart), [cast_autoplay_queue.dart](lib/features/cast/cast_autoplay_queue.dart), [local_video_proxy.dart](lib/features/cast/local_video_proxy.dart), MainActivity.kt.
+Implémentation v0.42.0 dans [cast_video_button.dart](lib/features/cast/cast_video_button.dart), [cast_remote_controls.dart](lib/features/cast/cast_remote_controls.dart), [cast_autoplay_queue.dart](lib/features/cast/cast_autoplay_queue.dart), [local_video_proxy.dart](lib/features/cast/local_video_proxy.dart), MainActivity.kt.
+
+## Sélection et reprise en 0.42.0
+
+Quand la TV lit A et que le téléphone demande B puis A, la dernière demande invalide la confirmation de B et libère l’attente du lecteur. Un changement de session ou un arrêt invalide les anciennes confirmations. Après déverrouillage, le fil recherche la vidéo confirmée dans la file courante avant de marquer une vue. Si le chargement demandé depuis le téléphone échoue sur toutes les qualités, l’application libère sa session pour rendre les commandes locales.
+
+L’enchaînement automatique utilise la durée mesurée ou celle du média. Si elle reste inconnue, une sonde muette ouvre le MP4 sans lecture pendant six secondes au maximum. Une mesure absente ou inférieure ou égale à 15 secondes écarte le candidat. Cette décision ne crée aucune réaction.
+
+Sur matériel, contrôler le retour rapide A → B → A, laisser passer deux vidéos écran verrouillé, puis vérifier l’image, la progression et les boutons après déverrouillage. Retirer ensuite l’application des tâches récentes pour vérifier l’arrêt de la session.
 
 ## Démarrage et transport
 

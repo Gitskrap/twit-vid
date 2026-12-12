@@ -4,10 +4,13 @@
 
 > **Dépôt GitHub :** `Gitskrap/twit-vid`  
 > **Nom sur le téléphone :** **Twitter vidéo**  
-> **Version de référence de cette documentation (vérifiée le 28/11/2026) :** [v0.33.0](https://github.com/Gitskrap/twit-vid/releases/tag/v0.33.0)  
-> **Téléchargement Android :** [APK ARM64 signé](https://github.com/Gitskrap/twit-vid/releases/download/v0.33.0/Twitter-video-0.33.0-arm64.apk)
+> [Télécharger la dernière version Android ARM64 et son fichier SHA-256](https://github.com/Gitskrap/twit-vid/releases/latest)
 
 Ce projet est un **fork indépendant de [XFlow](https://github.com/Alchemist-Aloha/xflow)**. Il n'est ni développé ni approuvé par X Corp.
+
+## Nouveautés de la version 0.42.0
+
+L’historique des vidéos vues survit au nettoyage automatique du cache. Un refus masque la vidéo, puis son effet sur les thèmes voisins diminue pendant 30 jours. Pour bloquer un hashtag durablement, utiliser la liste noire. Un refus depuis un profil retire immédiatement la vidéo de la liste. La reprise du Cast tient compte de la dernière sélection du téléphone.
 
 ## Fonctionnalités
 
@@ -21,7 +24,9 @@ Ce projet est un **fork indépendant de [XFlow](https://github.com/Alchemist-Alo
 - **Abonnements locaux** : ajouter ou retirer des comptes publics dans l'application sans les suivre sur X ; l'accès aux vidéos dépend toutefois des sources disponibles.
 - **Recherche de vidéos et de hashtags** : tentative par X, source publique de secours, puis résultats déjà présents dans le cache si le réseau ou les services échouent.
 - **Lecteur vertical** : défilement fluide, barre de progression manipulable, son coupé au démarrage, mode paysage et plein écran conservé lors du changement de vidéo.
-- **Diagnostic anonyme automatique** : journal local glissant, export volontaire des cinq dernières minutes, sans identifiants, comptes, abonnements, hashtags, recherches ni URL.
+- **Diagnostic anonyme automatique**. L’export volontaire couvre jusqu’à 7 jours et 100 000 événements, sans identifiants, comptes, abonnements, hashtags, recherches ni URL.
+- **Téléchargement MP4**. Sur les vidéos compatibles, toucher la flèche vers le bas. Android prend en charge le téléchargement, y compris pendant une diffusion Cast. Sur Android 10 et les versions suivantes, le fichier apparaît dans Téléchargements. Sur les versions antérieures, il se trouve dans le dossier de l’application. Les favoris restent indépendants de ces fichiers.
+- **Lecture manuelle**. Quand la lecture automatique est désactivée, toucher le bouton central pour démarrer la vidéo. Le bouton de pause reste disponible avec les commandes du lecteur.
 - **Mises à jour intégrées** : après déverrouillage, l'application vérifie automatiquement les nouvelles GitHub Releases ; une page dans les paramètres permet aussi la vérification manuelle, le téléchargement avec progression et l'installation confirmée par Android. Les APK sont contrôlés par SHA-256 avant installation.
 - **Google Cast (bêta)** : relais Wi-Fi local, volume, lecture/pause, position distante, seek et synchronisation du téléphone avec la vidéo diffusée ; enchaînement automatique à valider sur un récepteur réel.
 - **Cache et historique locaux** : mémorisation des vidéos vues pour limiter les répétitions entre les sessions.
@@ -39,7 +44,7 @@ Les rapports anonymes disposent de nouveaux événements techniques : `dislikeAd
 3. L'ouvrir sur un téléphone Android ARM64 et autoriser l'installation depuis cette source si Android le demande.
 4. Pour les prochaines mises à jour, installer le nouvel APK **par-dessus l'application existante** : le paquet Android et la signature doivent rester identiques.
 
-**APK de référence :** [Twitter-video-0.33.0-arm64.apk](https://github.com/Gitskrap/twit-vid/releases/download/v0.33.0/Twitter-video-0.33.0-arm64.apk).
+La [dernière version](https://github.com/Gitskrap/twit-vid/releases/latest) contient l’APK signé et son fichier de contrôle.
 
 L'accès à un compte X est facultatif pour les fonctions locales, mais certaines vidéos ou certaines recherches peuvent nécessiter une session X valide.
 
@@ -61,8 +66,8 @@ L'installation n'est pas silencieuse : **Android demande une confirmation**. Les
 git clone https://github.com/Gitskrap/twit-vid.git
 cd twit-vid
 flutter pub get
-flutter analyze
-flutter test
+flutter analyze --no-fatal-infos --no-fatal-warnings
+flutter test --reporter expanded
 flutter run
 ```
 
@@ -91,7 +96,7 @@ La génération **release** demande les informations de signature privée config
 
 ## Tester le fonctionnement avec un rapport anonyme
 
-À partir de **0.33.0**, ouvre **Paramètres → Diagnostic anonyme → Télécharger le diagnostic récent**. Le journal fonctionne automatiquement et chaque export contient les cinq dernières minutes. Le JSON est enregistré directement dans Téléchargements sur Android 10+, sans sélecteur. Les événements exportés sont effacés après sauvegarde réussie, les nouveaux événements restent enregistrés.
+Ouvrir **Paramètres → Diagnostic anonyme** pour enregistrer le journal disponible. Android 10 et les versions suivantes l’enregistrent dans Téléchargements. Les événements exportés sont retirés après confirmation de l’écriture. Les nouveaux événements restent disponibles. Les gros fichiers JSON sont compressés au format gzip.
 
 **La collecte technique anonyme est automatique et locale.** Le journal récent est conservé sur le téléphone pour les redémarrages et les événements expirés sont retirés. Le journal exporté est séparé des logs techniques bruts ; il contient uniquement un nombre limité d'événements issus d'une liste fermée, des durées relatives à la fenêtre exportée et des quantités regroupées en tranches. Il ne contient **aucun identifiant ni hash** de publication/vidéo/compte, aucun abonnement, hashtag, texte saisi, URL, message d'erreur brut, cookie, token ou horodatage absolu. Aucune donnée n'est envoyée automatiquement : toi seul choisis si et comment partager le rapport. Les détails techniques non anonymisés visibles dans les anciens logs ne doivent pas être partagés.
 
@@ -116,7 +121,7 @@ Lire en premier [AGENTS.md](AGENTS.md), puis les documents ci-dessous. La réfé
 | [CHANGELOG.md](CHANGELOG.md) | Versions publiées et historique |
 | [TWITTER-VIDEO.md](TWITTER-VIDEO.md) | Historique détaillé, y compris les versions anciennes |
 
-Dernière référence validée par GitHub Actions : v0.33.0, [run 46034662094](https://github.com/Gitskrap/twit-vid/actions/runs/46034662094), APK et checksum présents. La réussite CI ne vaut pas validation sur un téléphone ou un Chromecast. Pour la dernière version disponible, consulter [Releases/latest](https://github.com/Gitskrap/twit-vid/releases/latest).
+Consulter [les résultats des compilations](https://github.com/Gitskrap/twit-vid/actions/workflows/twitter-video-android.yml) et [le guide de publication](RELEASE.md) pour les vérifications effectuées. La lecture sur téléphone et sur Chromecast demande des essais sur matériel.
 
 ## Licence et crédits
 

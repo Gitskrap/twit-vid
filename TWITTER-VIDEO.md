@@ -6,8 +6,11 @@
 
 **Dépôt :** [Gitskrap/twit-vid](https://github.com/Gitskrap/twit-vid)  
 **Nom Android :** « Twitter vidéo » (`fr.twittervideo.client`)  
-**Dernière version vérifiée :** [v0.28.0](https://github.com/Gitskrap/twit-vid/releases/tag/v0.28.0)  
-**APK signé :** [Télécharger v0.28.0 ARM64](https://github.com/Gitskrap/twit-vid/releases/download/v0.28.0/Twitter-video-0.28.0-arm64.apk)
+[Télécharger le dernier APK ARM64 signé et son fichier SHA-256](https://github.com/Gitskrap/twit-vid/releases/latest)
+
+### 0.42.0 — Corrections du fil, de la lecture et des profils
+
+L’historique est séparé du cache. Le refus reste local et son effet sur les autres vidéos diminue avec le temps. Les profils et hashtags reprennent à la première page lors d’un changement de source. Le lecteur propose une commande de lecture manuelle et un téléchargement MP4 pour les flux compatibles. Le Cast conserve la dernière demande du téléphone et contrôle la durée avant l’enchaînement automatique. Voir [le journal des versions](CHANGELOG.md) pour les limites de validation.
 
 Fork libre de [XFlow](https://github.com/Alchemist-Aloha/xflow), sous licence MIT.
 Non affilié à X Corp.

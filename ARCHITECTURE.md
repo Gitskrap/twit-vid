@@ -1,6 +1,14 @@
 # Architecture et guide de reprise
 
-Référence : v0.33.0, commit applicatif `1fae12397887fa30f2e68f19ef939d590de2bacc`, CI [46034662094](https://github.com/Gitskrap/twit-vid/actions/runs/46034662094) réussie. Flutter/Dart, Riverpod 3, media_kit, SQLite, SharedPreferences et Android natif Kotlin. Fork indépendant de XFlow. L'app n'est pas un client officiel X.
+La version 0.42.0 utilise Flutter, Riverpod 3, media_kit, SQLite, SharedPreferences et une intégration Android en Kotlin. Voir [RELEASE.md](RELEASE.md) pour la compilation et les contrôles de publication.
+
+## Modifications de la version 0.42.0
+
+- La migration SQLite 15 initialise `view_history` avec les lectures encore disponibles. Le déclencheur `remember_view` met à jour la date et la clé média. L’entretien automatique retire les métadonnées sans supprimer cette table. La purge explicite conserve les favoris.
+- Les curseurs de profil et hashtag portent leur source. La collecte est bornée à trois pages et détecte les curseurs répétés. Sur un profil, une actualisation invalide les réponses précédentes.
+- Le délai de démarrage couvre l’ouverture, la vérification de durée et le démarrage effectif. Un changement de page, une pause ou un passage au Cast annule les anciens rappels.
+- Le cache des fichiers gérés par `CustomMediaCacheManager` retire les éléments les plus anciens après un téléchargement ou un changement du plafond en Mo. Les flux du lecteur, les MP4 enregistrés volontairement et les bases SQLite sont indépendants.
+- Le canal `fr.twittervideo.client/media` remet les MP4 HTTPS directs de `video.twimg.com` à Android DownloadManager. Les deux côtés valident l’URL. Le nom est horodaté et ne contient aucun identifiant de publication. Aucun cookie X n’est joint.
 
 ## Parcours de démarrage
 
@@ -60,7 +68,7 @@ Le préfixe de la file reste stable pendant les chargements ; ne réordonner que
 ## Données et confidentialité
 
 - SQLite conserve cache vidéo, métadonnées, abonnements, compteurs, historique et réactions. Vérifier le schéma et les migrations de Repository avant toute modification ; aucun reset destructif.
-- SharedPreferences conserve les réglages et le journal technique récent. Des timestamps privés sont nécessaires à la fenêtre glissante ; jamais dans l'export.
+- SharedPreferences conserve les réglages. Le journal de diagnostic réside dans une base SQLite privée distincte. Les dates absolues restent sur le téléphone.
 - Les likes/dislikes sont privés à l'app ; les compteurs affichés sont ceux de X. Les vidéos aimées conservent les métadonnées même lors de la purge, mais les liens peuvent expirer.
 - Les sources distantes reçoivent les requêtes nécessaires (mots-clés, profils, authentification X pour le client X). Ne pas confondre confidentialité du diagnostic et anonymat de navigation.
 - Le proxy Cast sert les octets vidéo au récepteur local, sans envoyer de cookie X à la TV.

@@ -1,6 +1,13 @@
 # Limites et travaux à vérifier
 
-État de référence : 28/11/2026, v0.33.0 publiée, CI réussie. Les observations historiques ci-dessous proviennent de rapports anonymes des versions précédentes et ne sont pas des mesures actuelles de v0.33.0. Aucun identifiant personnel ni trace brute.
+## Contrôles sur appareil pour la version 0.42.0
+
+- Installer par-dessus la 0.41.0 et vérifier les favoris et l’historique après redémarrage. Les vues déjà supprimées auparavant sont irrécupérables.
+- Désactiver la lecture automatique, toucher Lecture puis Pause et vérifier le son et les réactions dans les deux orientations. Tester le téléchargement sur un MP4 valide. L’accusé de réception d’Android confirme la mise en file, la notification système indique le résultat du transfert.
+- Vérifier le retour rapide A → B → A pendant un chargement Cast et la reprise après verrouillage. Les tests automatisés portent sur les décisions et les durées. Ils ne reproduisent pas un récepteur physique.
+- Tester la recherche et la pagination avec et sans session X. Une indisponibilité distante ou une URL expirée peut encore empêcher la lecture ou le téléchargement. Le filtrage local ne garantit aucun volume de nouveaux résultats.
+
+## Observations historiques, version 0.33.0 et antérieures
 
 | Sujet | État / preuve | Prochain contrôle |
 | --- | --- | --- |

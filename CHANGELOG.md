@@ -1,4 +1,16 @@
-# v0.41.0 — en validation
+# v0.42.0 — Fil, lecture et Chromecast
+
+[Version publiée le 12 décembre 2026](https://github.com/Gitskrap/twit-vid/releases/tag/v0.42.0). Les [210 tests automatisés](https://github.com/Gitskrap/twit-vid/actions/runs/48962217541) ont réussi.
+
+- La migration SQLite 15 reprend les vues encore disponibles et les sépare des métadonnées temporaires. Une purge volontaire reste possible. Les vues déjà effacées avant la migration ne peuvent pas être reconstituées.
+- Les refus masquent les vidéos concernées. Le poids négatif des sujets proches diminue après sept jours et disparaît après trente jours. La liste noire vérifie les hashtags complets de 2 à 40 caractères, y compris les termes génériques.
+- Le fil tient compte des réglages de visionnage, d’abonnements et de cache. La découverte écarte les vidéos déjà en file avant de tirer son échantillon et distingue les motifs de rejet dans le diagnostic anonyme.
+- Le lecteur partage un seul délai de six secondes entre ouverture et démarrage par tentative. Il distingue durée inconnue et vidéo trop courte. Les commandes de lecture manuelle et de téléchargement MP4 complètent le lecteur.
+- Un refus par geste ou bouton retire la vidéo du profil et de la liste de lecture des favoris. Les profils et hashtags gardent un curseur par source et traversent jusqu’à trois pages par demande quand le filtrage ne laisse aucun résultat.
+- La dernière sélection Cast prime sur une confirmation tardive. Le fil s’aligne après déverrouillage. Une vidéo de durée inconnue doit être mesurée avant sa diffusion automatique.
+- La compilation Android exécute la suite Flutter complète. Les PR ne reçoivent aucune étape de signature ni de publication. Les vérifications de publication sont consignées dans [RELEASE.md](RELEASE.md).
+
+# v0.41.0 — Commandes en paysage
 
 v0.41.0 : commandes de lecture adaptées à l’orientation. Le bouton haut-parleur local (contraste renforcé, zone tactile 48 px, en bas à droite avec marge système) reste présent même si le chrome ou le seek est masqué, y compris pendant le chargement. Le seek réserve son espace et le Cast conserve ses propres commandes et volume. Le son reste muet à chaque nouveau processus, choix partagé entre lecteurs. En paysage, le bloc auteur/description disparaît ; les réactions, réponses et Cast utilisent une rangée d’IconButton compacts au lieu d’une colonne susceptible de déborder. Le cœur en portrait/paysage/plein écran utilise le même VideoReactionButton et le même provider local (tap toggle, swipe like idempotent). Le vrai plein écran media_kit reçoit explicitement le ProviderContainer existant et ne montre pas de date en paysage. Portrait conserve présentation et texte. Tests widget : rotation, hit-test du cœur et toggle, bouton son accessible sans timeline ; validation physique Android/Cast reste nécessaire. Les améliorations algorithmiques évoquées antérieurement ne sont pas incluses dans cette correction ciblée.
 
