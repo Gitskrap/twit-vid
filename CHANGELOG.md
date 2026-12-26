@@ -1,3 +1,13 @@
+# v0.42.1 — Lecture et favoris
+
+Candidat de publication. Validation locale : 216 tests automatisés réussis ; analyse Flutter à sa baseline de 85 issues, sans erreur bloquante. Build CI, assets et validation sur appareil reste à vérifier.
+
+- Après des échecs de lecture, la quarantaine temporaire est respectée lors du retour de visibilité et du remplacement du lecteur : le même média n'est pas rouvert automatiquement.
+- Le bouton « Réessayer » lève uniquement la quarantaine du média sélectionné et demande explicitement sa réouverture si le pool ne l'a pas préparée. Les autres quarantaines, les réactions locales et les commandes Cast existantes sont préservés.
+- Dans J’aime, l’échec du dernier média ramène à la grille au lieu de tenter d’avancer au-delà de la liste. Les métadonnées des favoris ne sont pas supprimées pour ce motif.
+- Deux tests de contrat vérifient la poursuite des curseurs après pages filtrées et la demande de page suivante près de la réserve. Ils ne démontrent pas la disponibilité du service X ni ne corrigent un parseur distant non reproduit.
+- Le lockfile est resynchronisé avec les dépendances déjà déclarées dans pubspec.yaml ; aucune dépendance applicative n'est ajoutée par ce correctif.
+
 # v0.42.0 — Fil, lecture et Chromecast
 
 [Version publiée le 12 décembre 2026](https://github.com/Gitskrap/twit-vid/releases/tag/v0.42.0). Les [210 tests automatisés](https://github.com/Gitskrap/twit-vid/actions/runs/48962217541) ont réussi.

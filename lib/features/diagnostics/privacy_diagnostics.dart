@@ -425,7 +425,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
     }
     return jsonEncode({
       'format': 'twit_vid_anonymous_diagnostics_v1',
-      'app_version': '0.42.0',
+      'app_version': '0.42.1',
       'window_seconds': windowMs ~/ 1000,
       'elapsed_seconds': ((now - origin).clamp(0, windowMs)) ~/ 1000,
       'event_count': _entries.length,

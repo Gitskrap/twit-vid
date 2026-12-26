@@ -1,6 +1,12 @@
 # Compilation, signature, publication et mise à jour
 
-La [dernière publication](https://github.com/Gitskrap/twit-vid/releases/latest) contient l’APK ARM64 et son fichier SHA-256. La version 0.42.0 utilise le numéro de compilation 42.
+La [dernière publication](https://github.com/Gitskrap/twit-vid/releases/latest) contient l’APK ARM64 et son fichier SHA-256. Le candidat 0.42.1 utilise le numéro de compilation 43 ; sa publication reste à vérifier.
+
+## Candidats 0.42.1
+
+- Correctifs locaux de quarantaine/relance et du retour J’aime, tests de pagination et resynchronisation du lockfile. Validation locale : 216 tests réussis, analyse à 85 issues baseline.
+- Les références actives sont alignées dans pubspec.yaml, le rapport de diagnostic et twitter-video-android.yml. L’historique des versions précédentes n’est pas réécrit.
+- PR, compilation CI signée, publication des deux assets, empreinte, signature et installation sur appareil : non validés à ce stade. Ne pas déclarer cette version disponible avant ces contrôles.
 
 ## Version 0.42.0 vérifiée le 12 décembre 2026
 

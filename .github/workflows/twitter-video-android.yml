@@ -45,20 +45,20 @@ jobs:
           printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=twittervideo\nstoreFile=../twitter-video-release.p12\n' "$ANDROID_SIGNING_PASSWORD" "$ANDROID_SIGNING_PASSWORD" > android/key.properties
       - name: Build release ARM64
         if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
-        run: flutter build apk --release --target-platform android-arm64 --build-name 0.42.0 --build-number 42
+        run: flutter build apk --release --target-platform android-arm64 --build-name 0.42.1 --build-number 43
       - name: Name APK
         if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
-        run: cp build/app/outputs/flutter-apk/app-release.apk Twitter-video-0.42.0-arm64.apk
+        run: cp build/app/outputs/flutter-apk/app-release.apk Twitter-video-0.42.1-arm64.apk
       - name: Publish APK checksum
         if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
-        run: sha256sum Twitter-video-0.42.0-arm64.apk > Twitter-video-0.42.0-arm64.apk.sha256
+        run: sha256sum Twitter-video-0.42.1-arm64.apk > Twitter-video-0.42.1-arm64.apk.sha256
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         with:
           name: Twitter-video-Android-ARM64
           path: |
-            Twitter-video-0.42.0-arm64.apk
-            Twitter-video-0.42.0-arm64.apk.sha256
+            Twitter-video-0.42.1-arm64.apk
+            Twitter-video-0.42.1-arm64.apk.sha256
           if-no-files-found: error
           retention-days: 30
       - name: Publish direct APK in GitHub Releases
@@ -68,8 +68,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.42.0
-          apk=Twitter-video-0.42.0-arm64.apk
+          tag=v0.42.1
+          apk=Twitter-video-0.42.1-arm64.apk
           if gh release view "$tag" >/dev/null 2>&1; then
             [[ "$(gh release view "$tag" --json isDraft --jq '.isDraft')" == true ]] || {
               echo "::error::Version already published"
@@ -77,8 +77,8 @@ jobs:
             }
           else
             gh release create "$tag" --draft --target "$GITHUB_SHA" \
-              --title "Twitter vidéo 0.42.0" \
-              --notes "Historique préservé, recommandations moins répétitives, lecture manuelle, téléchargements MP4, corrections du Cast, des profils et de la pagination."
+              --title "Twitter vidéo 0.42.1" \
+              --notes "Lecture : quarantaine respectée au retour à l'écran et au remplacement du lecteur, bouton Réessayer avec relance explicite. Favoris : retour à la grille après l'échec du dernier média. Tests de contrat de pagination ajoutés. Validation Android et Cast physique restant à effectuer."
           fi
           for asset in "$apk" "$apk.sha256"; do
             uploaded=false
