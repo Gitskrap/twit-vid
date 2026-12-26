@@ -79,6 +79,8 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
   bool? _manualPlay;
   bool? _lastAutoplay;
   bool get _wantsPlayback => _manualPlay ?? ref.read(settingsProvider).autoplay;
+  bool get _automaticPlaybackBlocked =>
+      _manualPlay != true && temporaryPlaybackFailures.contains(widget.tweet.id);
   bool _shortSkipped = false;
   bool _retryInFlight = false;
   bool _failureReported = false;
@@ -96,7 +98,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
   }
 
   void _armStartup(Player player) {
-    if (_failureReported || _shortSkipped ||
+    if (_failureReported || _shortSkipped || _automaticPlaybackBlocked ||
         _retryInFlight || _playbackStarted || !widget.isVisible || !_wantsPlayback) return;
     _startupClock ??= Stopwatch()..start();
     _deadline.arm(() {
@@ -111,12 +113,41 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
   void _toggleLocalPlayback() {
     if (!mounted || !widget.isVisible || ref.read(activeCastTweetProvider) != null) return;
     final play = !_wantsPlayback;
+    _requestLocalPlayback(play);
+  }
+
+  void _requestLocalPlayback(bool play) {
+    if (play) temporaryPlaybackFailures.clear(widget.tweet.id);
     setState(() {
       _manualPlay = play;
       _resetStartup();
       _retryCount = 0;
     });
+    final instance = ref.read(playerPoolProvider)[widget.tweet.id];
+    if (play && instance != null && !instance.prepared) {
+      _handleError(null);
+    }
   }
+
+  Widget _retryButton() => TextButton.icon(
+    onPressed: () => _requestLocalPlayback(true),
+    icon: const Icon(Icons.replay, color: Colors.white70),
+    label: const Text('Réessayer', style: TextStyle(color: Colors.white70)),
+  );
+
+  Widget _retryFailure() => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.error_outline, color: Colors.white70, size: 48),
+        const SizedBox(height: 16),
+        const Text('Lecture impossible. Passage à la vidéo suivante…',
+            style: TextStyle(color: Colors.white70)),
+        const SizedBox(height: 12),
+        _retryButton(),
+      ],
+    ),
+  );
 
   Widget _manualButton() => ManualPlaybackButton(
     playing: _wantsPlayback,
@@ -215,9 +246,15 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
     if (!oldWidget.isVisible && widget.isVisible) {
       _manualPlay = null;
       _isAutoFullscreenDone = false;
-      _resetStartup();
-      _retryCount = 0;
-      _shortSkipped = false;
+      if (!_automaticPlaybackBlocked) {
+        _resetStartup();
+        _retryCount = 0;
+        _shortSkipped = false;
+      } else {
+        _deadline.invalidate();
+        _startupClock = null;
+        _failureReported = true;
+      }
       _previousWatchPosition = null;
       _watchedMs = 0;
       _recordedWatchSeconds = 0;
@@ -444,8 +481,14 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
       _errorSubscription = null;
       _completedSubscription = null;
       _subscribedPlayer = instance.player;
-      _resetStartup();
-      _retryCount = 0;
+      if (_automaticPlaybackBlocked) {
+        _deadline.invalidate();
+        _startupClock = null;
+        _failureReported = true;
+      } else {
+        _resetStartup();
+        _retryCount = 0;
+      }
     }
     _errorSubscription ??= instance.player.stream.error.listen(_handleError);
     _completedSubscription ??=
@@ -494,16 +537,19 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
           if (widget.isVisible && !_wantsPlayback && !_shortSkipped) {
             return _manualButton();
           }
+          if (_failureReported) return _retryFailure();
           return const Center(child: CircularProgressIndicator());
         }
 
-        final shouldPlay = instance.prepared && widget.isVisible && _wantsPlayback && !_retryInFlight && !_failureReported && !_shortSkipped;
+        final shouldPlay = instance.prepared && widget.isVisible && _wantsPlayback &&
+            !_automaticPlaybackBlocked && !_retryInFlight && !_failureReported && !_shortSkipped;
         if (instance.player.state.playing != shouldPlay) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted || instance.disposed || !identical(instance.player, _subscribedPlayer) ||
                 ref.read(activeCastTweetProvider) != null) return;
             final nowShouldPlay =
-                instance.prepared && widget.isVisible && _wantsPlayback && !_retryInFlight && !_failureReported && !_shortSkipped;
+                instance.prepared && widget.isVisible && _wantsPlayback &&
+                    !_automaticPlaybackBlocked && !_retryInFlight && !_failureReported && !_shortSkipped;
             if (nowShouldPlay && !instance.player.state.playing) {
               if (instance.player.state.completed) {
                 unawaited(instance.player.seek(Duration.zero));
@@ -526,19 +572,7 @@ class _TiktokMediaContainerState extends ConsumerState<TiktokMediaContainer> {
         stream: instance.player.stream.error,
         builder: (context, snapshot) {
           if (_failureReported) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.error_outline,
-                      color: Colors.white70, size: 48),
-                  const SizedBox(height: 16),
-                  const Text('Lecture impossible. Passage à la vidéo suivante…',
-                      style: TextStyle(color: Colors.white70)),
-
-                ],
-              ),
-            );
+            return _retryFailure();
           }
 
           final providerContainer = ProviderScope.containerOf(context, listen: false);

@@ -1,6 +1,14 @@
 # Limites et travaux à vérifier
 
-## Contrôles sur appareil pour la version 0.42.0
+## Contrôles sur appareil pour la version 0.42.1
+
+- Installer la version signée par-dessus la 0.42.0 et vérifier que les favoris, l’historique et les réglages sont conservés.
+- Provoquer des échecs de lecture successifs, quitter puis réafficher le média : vérifier l’absence de relance automatique et la présence de « Réessayer ». Tester la relance après échec de préparation du pool et vérifier qu’elle ne lève pas la quarantaine d’un autre média.
+- Dans J’aime, faire échouer le dernier média et vérifier le retour à la grille sans suppression du favori.
+- Vérifier lecture/pause, Cast et recherche avec et sans session X. Les tests automatisés ne reproduisent ni un téléphone physique ni un récepteur Chromecast.
+- Contrôler la découverte de la release par Paramètres → Mises à jour, la correspondance du SHA-256 et la confirmation Android d’installation.
+
+## Contrôles historiques pour la version 0.42.0
 
 - Installer par-dessus la 0.41.0 et vérifier les favoris et l’historique après redémarrage. Les vues déjà supprimées auparavant sont irrécupérables.
 - Désactiver la lecture automatique, toucher Lecture puis Pause et vérifier le son et les réactions dans les deux orientations. Tester le téléchargement sur un MP4 valide. L’accusé de réception d’Android confirme la mise en file, la notification système indique le résultat du transfert.

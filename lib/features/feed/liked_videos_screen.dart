@@ -208,6 +208,15 @@ class _LikedVideoPlayerState extends ConsumerState<_LikedVideoPlayer> {
     _pages.jumpToPage(index + 1);
   }
 
+  void _playbackFailed(int index) {
+    if (!mounted || _index != index || index >= _videos.length) return;
+    if (index + 1 >= _videos.length) {
+      Navigator.of(context).pop();
+      return;
+    }
+    _advance(index);
+  }
+
   @override
   void dispose() {
     _pages.dispose();
@@ -245,7 +254,7 @@ class _LikedVideoPlayerState extends ConsumerState<_LikedVideoPlayer> {
           return TiktokMediaContainer(
             key: ValueKey(video.id), tweet: video,
             isVisible: index == _index,
-            onPlaybackError: () => _advance(index),
+            onPlaybackError: () => _playbackFailed(index),
             onDislike: () => _reject(index),
             onLikeAdvance: () => _advance(index),
             overlayBuilder: (context, fullscreen, isFullscreen) => TweetTextOverlay(

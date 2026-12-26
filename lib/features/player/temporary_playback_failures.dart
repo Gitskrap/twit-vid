@@ -19,5 +19,8 @@ class TemporaryPlaybackFailures {
     _until.remove(id);
     return false;
   }
+  void clear(String id) {
+    _until.remove(id);
+  }
 }
 final temporaryPlaybackFailures = TemporaryPlaybackFailures();
