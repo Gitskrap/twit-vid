@@ -188,6 +188,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
     Future<InstalledAppVersion> Function()? versionLoader,
     this.appVersion = 'unknown',
     this.appBuildNumber = 'unknown',
+    this.metadataTimeout = const Duration(seconds: 2),
   }) : _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch),
        _eventLimit = eventLimit ?? maxEvents,
        _versionLoader = versionLoader ?? _loadInstalledVersion,
@@ -203,6 +204,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
     Future<InstalledAppVersion> Function()? versionLoader,
     String appVersion = 'unknown',
     String appBuildNumber = 'unknown',
+    Duration metadataTimeout = const Duration(milliseconds: 50),
   }) => PrivacyDiagnostics._(
     clock: clock,
     storagePath: storagePath,
@@ -210,6 +212,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
     versionLoader: versionLoader,
     appVersion: appVersion,
     appBuildNumber: appBuildNumber,
+    metadataTimeout: metadataTimeout,
   );
 
   static const int maxEvents = 100000;
@@ -219,6 +222,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
   final String? storagePath;
   final int _eventLimit;
   final Future<InstalledAppVersion> Function() _versionLoader;
+  final Duration metadataTimeout;
   String appVersion;
   String appBuildNumber;
   int _startedAt;
@@ -232,6 +236,9 @@ class PrivacyDiagnostics extends ChangeNotifier {
   Timer? _pendingWrite;
   Future<void> _writeTail = Future<void>.value();
   bool _exporting = false;
+  int _eraseGeneration = 0;
+  int _exportThrough = 0;
+  int _exportEvicted = 0;
   bool _disposed = false;
 
   /// Save a snapshot, then delete only the entries present in that snapshot.
@@ -239,23 +246,32 @@ class PrivacyDiagnostics extends ChangeNotifier {
   Future<String> downloadAndClear(Future<String> Function(String) save) async {
     if (_exporting) throw StateError('Export already running');
     _exporting = true;
+    final eraseGeneration = _eraseGeneration;
     try {
       _prune(_clock());
+      final events = List<DiagnosticEntry>.from(_entries);
       final through = _sequence;
       final dropped = _dropped;
       final capturedAt = _clock();
+      final origin = _snapshotOrigin(capturedAt);
+      _exportThrough = through;
+      _exportEvicted = 0;
       await loadInstalledAppVersion();
-      final location = await save(snapshot());
+      final location = await save(_snapshot(events, dropped, capturedAt, origin));
       if (location.isEmpty) throw StateError('Download not confirmed');
       _discardThrough = through > _discardThrough ? through : _discardThrough;
       _entries.removeWhere((e) => e.sequence <= through);
       _pending.removeWhere((e) => e.sequence <= through);
-      _dropped = (_dropped - dropped).clamp(0, _dropped).toInt();
-      _startedAt = capturedAt;
+      if (_eraseGeneration == eraseGeneration) {
+        _dropped = (_dropped - dropped - _exportEvicted).clamp(0, _dropped).toInt();
+        _startedAt = capturedAt;
+      }
       if (!_disposed) notifyListeners();
       await flush();
       return location;
     } finally {
+      _exportThrough = 0;
+      _exportEvicted = 0;
       _exporting = false;
     }
   }
@@ -363,8 +379,10 @@ class PrivacyDiagnostics extends ChangeNotifier {
   }
 
   Future<void> loadInstalledAppVersion() async {
+    appVersion = 'unknown';
+    appBuildNumber = 'unknown';
     try {
-      final installed = await _versionLoader();
+      final installed = await _versionLoader().timeout(metadataTimeout);
       appVersion = installed.name;
       appBuildNumber = installed.code.toString();
     } catch (_) {
@@ -376,7 +394,10 @@ class PrivacyDiagnostics extends ChangeNotifier {
   void _discardFirst({bool capacity = false}) {
     final removed = _entries.removeFirst();
     if (removed.sequence > _discardThrough) _discardThrough = removed.sequence;
-    if (capacity) _dropped++;
+    if (capacity) {
+      _dropped++;
+      if (_exporting && removed.sequence <= _exportThrough) _exportEvicted++;
+    }
   }
 
   void _trim() {
@@ -455,9 +476,25 @@ class PrivacyDiagnostics extends ChangeNotifier {
   String snapshot() {
     final now = _clock();
     _prune(now);
-    final origin = now - windowMs > _startedAt ? now - windowMs : _startedAt;
+    return _snapshot(
+      List<DiagnosticEntry>.from(_entries),
+      _dropped,
+      now,
+      _snapshotOrigin(now),
+    );
+  }
+
+  int _snapshotOrigin(int now) =>
+      now - windowMs > _startedAt ? now - windowMs : _startedAt;
+
+  String _snapshot(
+    List<DiagnosticEntry> entries,
+    int dropped,
+    int now,
+    int origin,
+  ) {
     final totals = <String, int>{};
-    for (final entry in _entries) {
+    for (final entry in entries) {
       totals.update(entry.event.name, (v) => v + 1, ifAbsent: () => 1);
     }
     return jsonEncode({
@@ -466,8 +503,8 @@ class PrivacyDiagnostics extends ChangeNotifier {
       'app_build_number': appBuildNumber,
       'window_seconds': windowMs ~/ 1000,
       'elapsed_seconds': ((now - origin).clamp(0, windowMs)) ~/ 1000,
-      'event_count': _entries.length,
-      'events_dropped_due_to_limit': _dropped,
+      'event_count': entries.length,
+      'events_dropped_due_to_limit': dropped,
       'privacy': {
         'content_identifiers_included': false,
         'account_names_included': false,
@@ -480,13 +517,14 @@ class PrivacyDiagnostics extends ChangeNotifier {
       },
       'summary': totals,
       'timeline': [
-        for (final entry in _entries)
+        for (final entry in entries)
           {...entry.toJson(), 'elapsed_ms': (entry.elapsedMs - origin).clamp(0, windowMs)}
       ],
     });
   }
 
   Future<void> erase() async {
+    _eraseGeneration++;
     _discardThrough = _sequence;
     _entries.clear();
     _pending.clear();
