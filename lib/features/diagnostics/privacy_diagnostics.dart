@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../update/app_update_service.dart';
+
 /// A deliberately closed vocabulary: callers cannot pass video IDs, account
 /// names, URLs, hashtags, query text, exception messages or other strings.
 /// This is independent of AppLogger (which may contain private raw X data).
@@ -179,24 +181,46 @@ String durationBucket(int ms) {
 /// Rolling local-only journal. The private storage uses timestamps to
 /// recover recent events after a restart; exports contain relative time only.
 class PrivacyDiagnostics extends ChangeNotifier {
-  PrivacyDiagnostics._({int Function()? clock, String? storagePath, int? eventLimit})
-      : _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch),
-        _storagePath = storagePath,
-        _eventLimit = eventLimit ?? maxEvents,
-        _startedAt = (clock ?? (() => DateTime.now().millisecondsSinceEpoch))();
+  PrivacyDiagnostics._({
+    int Function()? clock,
+    this.storagePath,
+    int? eventLimit,
+    Future<InstalledAppVersion> Function()? versionLoader,
+    this.appVersion = 'unknown',
+    this.appBuildNumber = 'unknown',
+  }) : _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch),
+       _eventLimit = eventLimit ?? maxEvents,
+       _versionLoader = versionLoader ?? _loadInstalledVersion,
+       _startedAt = (clock ?? (() => DateTime.now().millisecondsSinceEpoch))();
 
   static final PrivacyDiagnostics instance = PrivacyDiagnostics._();
 
   @visibleForTesting
-  factory PrivacyDiagnostics.forTest(int Function() clock, {String? storagePath, int? eventLimit}) =>
-      PrivacyDiagnostics._(clock: clock, storagePath: storagePath, eventLimit: eventLimit);
+  factory PrivacyDiagnostics.forTest(
+    int Function() clock, {
+    String? storagePath,
+    int? eventLimit,
+    Future<InstalledAppVersion> Function()? versionLoader,
+    String appVersion = 'unknown',
+    String appBuildNumber = 'unknown',
+  }) => PrivacyDiagnostics._(
+    clock: clock,
+    storagePath: storagePath,
+    eventLimit: eventLimit,
+    versionLoader: versionLoader,
+    appVersion: appVersion,
+    appBuildNumber: appBuildNumber,
+  );
 
   static const int maxEvents = 100000;
   static const int windowMs = 7 * 24 * 60 * 60 * 1000;
   static const _legacyKey = 'anonymous_diagnostic_rolling_v1';
   final int Function() _clock;
-  final String? _storagePath;
+  final String? storagePath;
   final int _eventLimit;
+  final Future<InstalledAppVersion> Function() _versionLoader;
+  String appVersion;
+  String appBuildNumber;
   int _startedAt;
   int _sequence = 0;
   int _discardThrough = 0;
@@ -220,6 +244,7 @@ class PrivacyDiagnostics extends ChangeNotifier {
       final through = _sequence;
       final dropped = _dropped;
       final capturedAt = _clock();
+      await loadInstalledAppVersion();
       final location = await save(snapshot());
       if (location.isEmpty) throw StateError('Download not confirmed');
       _discardThrough = through > _discardThrough ? through : _discardThrough;
@@ -265,8 +290,9 @@ class PrivacyDiagnostics extends ChangeNotifier {
 
   Future<void> initialize() async {
     if (_db != null || _disposed) return;
+    await loadInstalledAppVersion();
     try {
-      final path = _storagePath ?? '${await getDatabasesPath()}/anonymous_diagnostics_v2.db';
+      final path = storagePath ?? '${await getDatabasesPath()}/anonymous_diagnostics_v2.db';
       final db = await openDatabase(path, version: 1, singleInstance: false,
         onCreate: (db, _) async {
           await db.execute('CREATE TABLE events (id INTEGER PRIMARY KEY, t INTEGER NOT NULL, event TEXT NOT NULL, count_bucket TEXT, duration_bucket TEXT, http_status INTEGER)');
@@ -334,6 +360,17 @@ class PrivacyDiagnostics extends ChangeNotifier {
     } catch (_) {
       // A diagnostics failure must never prevent the application opening.
     }
+  }
+
+  Future<void> loadInstalledAppVersion() async {
+    try {
+      final installed = await _versionLoader();
+      appVersion = installed.name;
+      appBuildNumber = installed.code.toString();
+    } catch (_) {
+      // Unknown metadata is explicit and must not block diagnostics startup.
+    }
+    if (!_disposed) notifyListeners();
   }
 
   void _discardFirst({bool capacity = false}) {
@@ -425,7 +462,8 @@ class PrivacyDiagnostics extends ChangeNotifier {
     }
     return jsonEncode({
       'format': 'twit_vid_anonymous_diagnostics_v1',
-      'app_version': '0.42.1',
+      'app_version': appVersion,
+      'app_build_number': appBuildNumber,
       'window_seconds': windowMs ~/ 1000,
       'elapsed_seconds': ((now - origin).clamp(0, windowMs)) ~/ 1000,
       'event_count': _entries.length,
@@ -469,6 +507,9 @@ class PrivacyDiagnostics extends ChangeNotifier {
     super.dispose();
   }
 }
+
+Future<InstalledAppVersion> _loadInstalledVersion() =>
+    AppUpdateService().getInstalledVersion();
 
 int? validDiagnosticHttpStatus(DiagnosticEvent event, Object? status) =>
     const {DiagnosticEvent.searchHttpAuth, DiagnosticEvent.searchHttpRateLimit,

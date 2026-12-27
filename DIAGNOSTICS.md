@@ -13,7 +13,7 @@ Source unique des rapports partageables : [privacy_diagnostics.dart](lib/feature
 
 ## Contrat de données
 
-Format twit_vid_anonymous_diagnostics_v1 : app_version, window_seconds, elapsed_seconds, event_count, events_dropped_due_to_limit, privacy, summary et timeline. Entrées : elapsed_ms relatif à la fenêtre, event enum, count_bucket et duration_bucket facultatifs.
+Format twit_vid_anonymous_diagnostics_v1 : app_version (nom de version installé), app_build_number (numéro de build Android, sous forme de chaîne), window_seconds, elapsed_seconds, event_count, events_dropped_due_to_limit, privacy, summary et timeline. Entrées : elapsed_ms relatif à la fenêtre, event enum, count_bucket et duration_bucket facultatifs. Si les métadonnées Android sont indisponibles, les deux champs de version valent « unknown » sans interrompre le diagnostic.
 
 Quantités : zero, one_to_four, five_to_nineteen, twenty_plus. Durées : under_250ms, 250ms_to_1s, 1s_to_3s, 3s_to_6s, 6s_plus. Les événements AtTarget/BelowTarget distinguent le seuil 30 de la réserve ; twenty_plus seul ne suffit pas.
 
