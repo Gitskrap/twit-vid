@@ -63,7 +63,8 @@ Never commit `android/key.properties`, Android keystore files, or authentication
 - The workflow signs releases using GitHub secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_SIGNING_PASSWORD`. The key must remain stable for updates over the existing app.
 - GitHub Releases and build artifacts are published in **`Gitskrap/twit-vid`**, not the old `Gitskrap/X-vid` address.
 - `.github/workflows/release.yml` is legacy automation, not the primary release procedure. The obsolete one-time v0.16.0 APK publishing workflow was removed to avoid accidentally republishing an old release.
-- A documentation-only change does **not** require a new Android version. Use a docs-only commit with `[skip ci]` to avoid rebuilding/replacing assets of an already published version; never use this marker for application or CI changes.
+- A documentation-only change does **not** require a new Android version. Normal pushes run checks without signing or publishing; `[skip ci]` may skip checks for a docs-only commit, but never for application or CI changes.
+- Signing and publication require a manual `workflow_dispatch` run from `master`; pushes and pull requests only run checks.
 
 ## Home video feed stability contract
 

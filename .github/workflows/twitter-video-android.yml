@@ -29,7 +29,7 @@ jobs:
       - name: Test full Flutter suite
         run: flutter test --reporter expanded
       - name: Restore permanent signing key
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
@@ -44,16 +44,16 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/twitter-video-release.p12
           printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=twittervideo\nstoreFile=../twitter-video-release.p12\n' "$ANDROID_SIGNING_PASSWORD" "$ANDROID_SIGNING_PASSWORD" > android/key.properties
       - name: Build release ARM64
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
         run: flutter build apk --release --target-platform android-arm64 --build-name 0.42.1 --build-number 43
       - name: Name APK
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
         run: cp build/app/outputs/flutter-apk/app-release.apk Twitter-video-0.42.1-arm64.apk
       - name: Publish APK checksum
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
         run: sha256sum Twitter-video-0.42.1-arm64.apk > Twitter-video-0.42.1-arm64.apk.sha256
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
         with:
           name: Twitter-video-Android-ARM64
           path: |
@@ -62,7 +62,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish direct APK in GitHub Releases
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -25,7 +25,7 @@ La signature APK v2 et les condensats des données ont été vérifiés sur les 
 1. Lire AGENTS.md et les limites, attendre GO si une série de retours est en attente.
 2. Relever version et build dans pubspec.yaml, latest release et état de master. Pour une version applicative, incrémenter pubspec, app_version du rapport diagnostic et attentes de tests, paramètres --build-name / --build-number, noms APK/checksum/tag et notes du workflow.
 3. Mettre à jour CHANGELOG.md, TWITTER-VIDEO.md, README et docs concernées. Préférer une branche/PR et fusion après revue ; ne pas publier avant validation. Ne jamais modifier les secrets.
-4. Utiliser Flutter 3.47.6 et JDK 17. Les PR et la branche principale installent les dépendances, exécutent l’analyse puis tous les fichiers de tests Flutter. Seule la branche principale signe et publie le paquet.
+4. Utiliser Flutter 3.47.6 et JDK 17. Les PR et la branche principale installent les dépendances, exécutent l’analyse puis tous les fichiers de tests Flutter. Seul un déclenchement manuel depuis la branche principale signe et publie le paquet.
 
 ```bash
 flutter pub get
@@ -40,7 +40,7 @@ Android application ID fr.twittervideo.client et même clé à chaque version. S
 
 ## Publication
 
-Sur master, y compris en déclenchement manuel depuis cette branche, le workflow construit le fichier Twitter-video-X.Y.Z-arm64.apk et son empreinte .sha256. Il conserve les deux dans les artefacts GitHub Actions pendant 30 jours. Il crée ou reprend un brouillon, téléverse chaque fichier avec trois tentatives au maximum, vérifie les deux noms et rend la version publique. Le remplacement de fichiers est réservé au brouillon. Une version déjà publiée arrête le workflow avant le téléversement dans Releases.
+Seul un déclenchement manuel depuis la branche principale construit le fichier Twitter-video-X.Y.Z-arm64.apk et son empreinte .sha256. Un push ou une PR exécute uniquement les contrôles, sans signature, artefact APK ni publication. Le workflow conserve les deux fichiers dans les artefacts GitHub Actions pendant 30 jours lors d’une publication manuelle. Il crée ou reprend un brouillon, téléverse chaque fichier avec trois tentatives au maximum, vérifie les deux noms et rend la version publique. Le remplacement de fichiers est réservé au brouillon. Une version déjà publiée arrête le workflow avant le téléversement dans Releases.
 
 ### Vérifications après publication
 
@@ -60,7 +60,7 @@ lib/features/update/app_update_service.dart : GET public https://api.github.com/
 
 ## Modifications documentaires
 
-Ne pas incrémenter pubspec/version pour du Markdown seul. Le workflow actuel déclenche les pushes master, donc utiliser un commit purement documentaire avec le marqueur [skip ci] pour éviter le remplacement du même APK. Ne pas utiliser ce marqueur pour une modification applicative ou de workflow. Vérifier ensuite que la dernière release n'a pas changé. Renseigner les résultats de validation et les limites dans KNOWN_ISSUES.md ; ne jamais prétendre qu'un test matériel a été exécuté sans preuve.
+Ne pas incrémenter pubspec/version pour du Markdown seul. Un commit purement documentaire peut utiliser le marqueur [skip ci] pour éviter des contrôles inutiles. Ne pas utiliser ce marqueur pour une modification applicative ou de workflow. Les pushs normaux ne publient plus d’APK. Vérifier ensuite que la dernière release n'a pas changé. Renseigner les résultats de validation et les limites dans KNOWN_ISSUES.md ; ne jamais prétendre qu'un test matériel a été exécuté sans preuve.
 
 
 Référence de publication suivante vérifiée : v0.34.0, CI [46480945459](https://github.com/Gitskrap/twit-vid/actions/runs/46480945459), APK et SHA-256 présents. v0.35.0 en préparation ; ne la déclarer publiée qu'après vérification des deux assets.
