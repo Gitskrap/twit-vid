@@ -7,13 +7,13 @@ Source unique des rapports partageables : [privacy_diagnostics.dart](lib/feature
 - Collecte automatique pendant sept jours au maximum, dans la limite de 100 000 événements. Les plus récents sont conservés.
 - Stockage privé SQLite avec migration des anciennes entrées SharedPreferences, regroupement des écritures chaque seconde et sauvegarde au passage en arrière-plan.
 - Dans Paramètres → Diagnostic anonyme, télécharger le journal disponible. Le JSON est compressé au format gzip au-delà de 1 Mo.
-- Capturer le snapshot et les entrées correspondantes, écrire via Android, retirer seulement les entrées sauvegardées après confirmation, persister le journal réduit. Les événements reçus durant la sauvegarde restent pour le prochain export. En cas d'erreur de sauvegarde, le journal reste disponible.
+- Capturer les entrées, la borne de séquence, les compteurs et l'instant de référence, recharger les métadonnées avec une attente maximale de 2 secondes, puis générer le JSON. Écrire via Android, retirer seulement les entrées capturées après confirmation, persister le journal réduit. Le rapport et la purge utilisent la même borne, y compris pendant le rechargement des métadonnées. Les événements reçus durant le rechargement ou la sauvegarde restent pour le prochain export. L'origine des horodatages est figée avec le rapport ; un effacement concurrent n'est jamais annulé par la finalisation de l'export. Les entrées capturées déjà évincées par la limite pendant la sauvegarde restent comptées comme perdues si la sauvegarde échoue et ne gonflent pas le compteur suivant si elle réussit. En cas d'erreur de sauvegarde, le journal et le compteur restent disponibles.
 - Android 10+ : MediaStore.Downloads avec IS_PENDING, nom twit-vid-anonyme.json (Android peut suffixer les doublons) ; aucun sélecteur de dossier. Android antérieur : répertoire externe de l'application. Effacer le journal manuellement n'efface pas les fichiers déjà téléchargés.
 - Les fichiers enregistrés dans Téléchargements restent sous le contrôle de l'utilisateur. Aucun envoi automatique.
 
 ## Contrat de données
 
-Format twit_vid_anonymous_diagnostics_v1 : app_version, window_seconds, elapsed_seconds, event_count, events_dropped_due_to_limit, privacy, summary et timeline. Entrées : elapsed_ms relatif à la fenêtre, event enum, count_bucket et duration_bucket facultatifs.
+Format twit_vid_anonymous_diagnostics_v1 : app_version (nom de version installé), app_build_number (numéro de build Android, sous forme de chaîne), window_seconds, elapsed_seconds, event_count, events_dropped_due_to_limit, privacy, summary et timeline. Entrées : elapsed_ms relatif à la fenêtre, event enum, count_bucket et duration_bucket facultatifs. Si les métadonnées Android sont indisponibles, ne répondent pas dans le délai ou échouent lors d'un rechargement, les deux champs valent « unknown » sans conserver d'anciennes valeurs et sans interrompre le diagnostic.
 
 Quantités : zero, one_to_four, five_to_nineteen, twenty_plus. Durées : under_250ms, 250ms_to_1s, 1s_to_3s, 3s_to_6s, 6s_plus. Les événements AtTarget/BelowTarget distinguent le seuil 30 de la réserve ; twenty_plus seul ne suffit pas.
 
@@ -27,7 +27,7 @@ Les compteurs de découverte distinguent durée, auteur, doublon et préférence
 
 ## Tests et analyse
 
-test/features/diagnostics/privacy_diagnostics_test.dart : démarrage auto, expiration, plafond, anonymat, restauration, purge après succès, conservation en cas d'échec, événements concurrents et persistance après redémarrage. Test manuel Android : sauvegarder deux fois, vérifier le dossier, redémarrer, vérifier que les anciens événements ne réapparaissent pas. Tester échec de stockage. La CI ne réalise pas ce test matériel.
+test/features/diagnostics/privacy_diagnostics_test.dart : démarrage auto, expiration, plafond, anonymat, restauration, purge après succès, conservation en cas d'échec, événements concurrents (rechargement des métadonnées, sauvegarde, effacement, dépassement de capacité) et persistance après redémarrage. Test manuel Android : sauvegarder deux fois, vérifier le dossier, redémarrer, vérifier que les anciens événements ne réapparaissent pas. Tester échec de stockage. La CI ne réalise pas ce test matériel.
 
 Ne jamais déposer de diagnostics utilisateur dans le dépôt public. Documenter les métriques agrégées et leur limite, pas les traces individuelles.
 
