@@ -269,10 +269,28 @@ class PrivacyDiagnostics extends ChangeNotifier {
       if (!_disposed) notifyListeners();
       await flush();
       return location;
+    } catch (_) {
+      if (_eraseGeneration == eraseGeneration) {
+        _exportThrough = 0;
+        _exportEvicted = 0;
+        await _persistDropped();
+      }
+      rethrow;
     } finally {
       _exportThrough = 0;
       _exportEvicted = 0;
       _exporting = false;
+    }
+  }
+
+  /// Persist the corrected loss counter after a failed save. Evictions can
+  /// still happen while this write is in flight, so repeat until the written
+  /// value matches memory; the regular timer handles anything after that.
+  Future<void> _persistDropped() async {
+    for (var pass = 0; pass < 8; pass++) {
+      final observed = _dropped;
+      await flush();
+      if (_dropped == observed) return;
     }
   }
 
